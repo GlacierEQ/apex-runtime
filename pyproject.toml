@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "apex-runtime"
+version = "1.0.0"
+description = "APEX Mastercraft Runtime State for Elite Pro Coding, Real Physics, Chemistry, Algorithms, Memory & Habits"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+apex-runtime = "apex_runtime.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

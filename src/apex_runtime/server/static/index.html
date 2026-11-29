@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>APEX RUNTIME STATE — Cockpit</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <header class="header">
+        <div class="logo-group">
+            <span class="badge">APEX RUNTIME</span>
+            <h1>Sovereign Mastercraft Cockpit</h1>
+        </div>
+        <div class="status-group">
+            <span class="tier-badge" id="tier-badge">E0 VERIFIED</span>
+            <span class="pulse-indicator"></span>
+            <span id="runtime-status-text">ONLINE</span>
+        </div>
+    </header>
+
+    <main class="grid-container">
+        <!-- Panel 1: Physics Engine -->
+        <section class="card" id="physics-panel">
+            <div class="card-header">
+                <h2>Symplectic Physics Engine</h2>
+                <span class="pill">Forest-Ruth Integrator</span>
+            </div>
+            <div class="canvas-wrapper">
+                <canvas id="physics-canvas" width="460" height="260"></canvas>
+            </div>
+            <div class="telemetry-bar">
+                <div class="metric">
+                    <span class="metric-label">Energy Drift:</span>
+                    <span class="metric-value" id="energy-drift-val">&lt; 1e-6</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">Hamiltonian:</span>
+                    <span class="metric-value highlight" id="hamiltonian-val">CONSERVED (E0)</span>
+                </div>
+                <button class="btn" id="run-orbital-sim-btn">Simulate 3-Body</button>
+            </div>
+        </section>
+
+        <!-- Panel 2: Chemistry Engine -->
+        <section class="card" id="chemistry-panel">
+            <div class="card-header">
+                <h2>Chemistry &amp; Stoichiometry</h2>
+                <span class="pill">Exact Rational Gaussian</span>
+            </div>
+            <div class="chem-input-group">
+                <input type="text" id="chem-equation-input" class="text-input" value="Fe + H2SO4 -> Fe2(SO4)3 + H2">
+                <button class="btn" id="balance-chem-btn">Balance</button>
+            </div>
+            <div class="result-box" id="chem-result-box">
+                <div class="equation-output" id="balanced-equation-text">2Fe + 3H2SO4 -> Fe2(SO4)3 + 3H2</div>
+                <div class="mass-delta" id="mass-delta-text">Mass Delta: 0.000000 amu (Exact)</div>
+            </div>
+            <div class="telemetry-bar">
+                <div class="metric">
+                    <span class="metric-label">Conservation:</span>
+                    <span class="metric-value highlight" id="mass-conserved-badge">PASS (E0)</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Panel 3: Computational Algorithms -->
+        <section class="card" id="algorithms-panel">
+            <div class="card-header">
+                <h2>Computational Geometry &amp; Algorithms</h2>
+                <span class="pill">Andrew's Monotone Chain</span>
+            </div>
+            <div class="canvas-wrapper">
+                <canvas id="algo-canvas" width="460" height="260"></canvas>
+            </div>
+            <div class="telemetry-bar">
+                <div class="metric">
+                    <span class="metric-label">Algorithm:</span>
+                    <span class="metric-value" id="hull-status-text">Convex Hull</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">Complexity:</span>
+                    <span class="metric-value highlight">O(N log N)</span>
+                </div>
+                <button class="btn" id="compute-hull-btn">Compute Hull</button>
+            </div>
+        </section>
+
+        <!-- Panel 4: Perfect Memory & Habits -->
+        <section class="card" id="memory-habits-panel">
+            <div class="card-header">
+                <h2>Perfect Memory &amp; Habits Subsystem</h2>
+                <span class="pill">Bi-Temporal SQLite WAL</span>
+            </div>
+            <div class="memory-metrics">
+                <div class="metric-row">
+                    <span>Episodic SHA-256 Hash Chain:</span>
+                    <span class="status-tag pass" id="memory-chain-status">VALID (E0)</span>
+                </div>
+                <div class="metric-row">
+                    <span>Habit Compliance Rate:</span>
+                    <span class="status-tag pass" id="habit-compliance-rate">100.0%</span>
+                </div>
+                <div class="metric-row">
+                    <span>AST Pre-Commit Invariant Gate:</span>
+                    <span class="status-tag pass" id="ast-gate-status">ACTIVE</span>
+                </div>
+                <div class="metric-row">
+                    <span>Anti-Drift Working Tree Reflex:</span>
+                    <span class="status-tag pass" id="drift-gate-status">ACTIVE</span>
+                </div>
+            </div>
+            <div class="action-row">
+                <button class="btn secondary" id="refresh-memory-btn">Verify Chain</button>
+            </div>
+        </section>
+    </main>
+
+    <footer class="footer">
+        <span>APEX RUNTIME STATE v1.0.0</span>
+        <span>•</span>
+        <span>Cryptographic Hash-Chained Telemetry</span>
+        <span>•</span>
+        <span>Ubuntu 26.04.1 LTS PRoot ARM64</span>
+    </footer>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>
