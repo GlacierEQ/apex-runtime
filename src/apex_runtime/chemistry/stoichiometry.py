@@ -176,6 +176,22 @@ def _gaussian_elimination(
     return pivots
 
 
+def _scale_null_vector(null_vector: list[Fraction], equation: str) -> list[int]:
+    all_positive = all(v > 0 for v in null_vector)
+    all_negative = all(v < 0 for v in null_vector)
+    if not (all_positive or all_negative):
+        raise ValueError(
+            f"Inconsistent or degenerate reaction stoichiometry (zero or mixed-sign coefficients): {equation}"
+        )
+    oriented = [-v for v in null_vector] if all_negative else null_vector
+    lcm_denom = 1
+    for v in oriented:
+        lcm_denom = math.lcm(lcm_denom, v.denominator)
+    int_coefficients = [int(v * lcm_denom) for v in oriented]
+    gcd_all = math.gcd(*int_coefficients)
+    return [c // gcd_all for c in int_coefficients]
+
+
 def _solve_null_vector(
     matrix: list[list[Fraction]],
     pivots: list[int],
@@ -194,24 +210,6 @@ def _solve_null_vector(
     free_col = free_vars[-1]
     null_vector = [Fraction(0, 1)] * n_species
     null_vector[free_col] = Fraction(1, 1)
-
     for i, p_col in enumerate(pivots):
         null_vector[p_col] = -matrix[i][free_col]
-
-    all_positive = all(v > 0 for v in null_vector)
-    all_negative = all(v < 0 for v in null_vector)
-    if not (all_positive or all_negative):
-        raise ValueError(
-            f"Inconsistent or degenerate reaction stoichiometry (zero or mixed-sign coefficients): {equation}"
-        )
-
-    if all_negative:
-        null_vector = [-v for v in null_vector]
-
-    lcm_denom = 1
-    for v in null_vector:
-        lcm_denom = math.lcm(lcm_denom, v.denominator)
-
-    int_coefficients = [int(v * lcm_denom) for v in null_vector]
-    gcd_all = math.gcd(*int_coefficients)
-    return [c // gcd_all for c in int_coefficients]
+    return _scale_null_vector(null_vector, equation)

@@ -122,6 +122,23 @@ def _estimate_error_norm(
     return _rms_norm(scaled_err)
 
 
+def _validate_rk45_params(
+    rtol: float, atol: float, max_step: float, max_steps: int
+) -> None:
+    if rtol <= 0.0 or atol <= 0.0:
+        raise ValueError("rtol and atol must be strictly positive")
+    if max_step <= 0.0 or math.isnan(max_step):
+        raise ValueError("max_step must be strictly positive")
+    if max_steps < 0:
+        raise ValueError("max_steps must be non-negative")
+
+
+def _accepted_step_factor(err_norm: float) -> float:
+    if err_norm == 0.0:
+        return MAX_FACTOR
+    return float(min(MAX_FACTOR, SAFETY * (err_norm**-0.2)))
+
+
 def solve_ivp_rk45(
     fun: RHSFunction,
     t_span: tuple[float, float],
@@ -134,12 +151,7 @@ def solve_ivp_rk45(
     """Adaptive Dormand-Prince 5(4) ODE solver adapted from SciPy RK45 (BSD-3-Clause)."""
     t0, tf = float(t_span[0]), float(t_span[1])
     y = [float(v) for v in y0]
-    if rtol <= 0.0 or atol <= 0.0:
-        raise ValueError("rtol and atol must be strictly positive")
-    if max_step <= 0.0 or math.isnan(max_step):
-        raise ValueError("max_step must be strictly positive")
-    if max_steps < 0:
-        raise ValueError("max_steps must be non-negative")
+    _validate_rk45_params(rtol, atol, max_step, max_steps)
     if t0 == tf:
         return ODESolution([t0], [list(y)], 0, 0, 0, True)
 
@@ -177,16 +189,10 @@ def solve_ivp_rk45(
             accepted += 1
             if direction * (t - tf) >= 0.0:
                 return ODESolution(t_values, y_values, nfev, accepted, rejected, True)
-            factor = (
-                MAX_FACTOR
-                if err_norm == 0.0
-                else min(MAX_FACTOR, SAFETY * (err_norm**-0.2))
-            )
-            h_abs *= factor
+            h_abs *= _accepted_step_factor(err_norm)
         else:
             rejected += 1
-            factor = max(MIN_FACTOR, SAFETY * (err_norm**-0.2))
-            h_abs *= factor
+            h_abs *= max(MIN_FACTOR, SAFETY * (err_norm**-0.2))
             if h_abs <= 1e-15 * max(1.0, abs(t)):
                 return ODESolution(t_values, y_values, nfev, accepted, rejected, False)
 

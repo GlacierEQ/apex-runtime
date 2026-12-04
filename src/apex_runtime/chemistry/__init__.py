@@ -8,6 +8,7 @@ from .elements import (
     parse_species_formula,
     split_formula_and_charge,
 )
+from .equilibrium import EquilibriumResult, minimize_gibbs_equilibrium
 from .kinetics import ArrheniusKinetics, KineticsTrajectory, ReversibleReactionKinetics
 from .nasa7 import (
     GRI30_SPECIES,
@@ -34,6 +35,7 @@ __all__ = [
     "ArrheniusKinetics",
     "BalancedReaction",
     "ElementInfo",
+    "EquilibriumResult",
     "KineticsTrajectory",
     "Nasa7Thermo",
     "ReactionThermo",
@@ -46,6 +48,7 @@ __all__ = [
     "balance_reaction",
     "calculate_molar_mass",
     "compute_reaction_thermodynamics",
+    "minimize_gibbs_equilibrium",
     "mixture_enthalpy",
     "parse_formula",
     "parse_species_formula",

@@ -130,6 +130,37 @@ def _apply_householder_left(
             mat[i][j] -= scale * v[i - row_start]
 
 
+def _apply_householder_rhs(
+    qtb: list[float],
+    v: Sequence[float],
+    beta: float,
+    col: int,
+) -> None:
+    if beta == 0.0:
+        return
+    m = len(qtb)
+    dot_b = sum(v[i - col] * qtb[i] for i in range(col, m))
+    scale = beta * dot_b
+    for i in range(col, m):
+        qtb[i] -= scale * v[i - col]
+
+
+def _back_substitute_upper(
+    r_mat: Matrix,
+    qtb: Sequence[float],
+    n: int,
+    rank_tol: float,
+) -> list[float]:
+    x = [0.0] * n
+    for i in range(n - 1, -1, -1):
+        diag = r_mat[i][i]
+        if abs(diag) <= rank_tol:
+            raise ValueError(f"Design matrix is rank-deficient at column {i}")
+        acc = qtb[i] - sum(r_mat[i][j] * x[j] for j in range(i + 1, n))
+        x[i] = acc / diag
+    return x
+
+
 def qr_least_squares(
     design: Sequence[Sequence[float]],
     observations: Sequence[float],
@@ -154,17 +185,6 @@ def qr_least_squares(
         sub_col = [r_mat[row][col] for row in range(col, m)]
         v, beta = _householder_vector(sub_col)
         _apply_householder_left(r_mat, v, beta, col, col)
-        if beta != 0.0:
-            dot_b = sum(v[i - col] * qtb[i] for i in range(col, m))
-            scale = beta * dot_b
-            for i in range(col, m):
-                qtb[i] -= scale * v[i - col]
+        _apply_householder_rhs(qtb, v, beta, col)
 
-    x = [0.0] * n
-    for i in range(n - 1, -1, -1):
-        diag = r_mat[i][i]
-        if abs(diag) <= rank_tol:
-            raise ValueError(f"Design matrix is rank-deficient at column {i}")
-        acc = qtb[i] - sum(r_mat[i][j] * x[j] for j in range(i + 1, n))
-        x[i] = acc / diag
-    return x
+    return _back_substitute_upper(r_mat, qtb, n, rank_tol)

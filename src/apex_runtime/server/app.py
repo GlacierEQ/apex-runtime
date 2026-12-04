@@ -66,7 +66,7 @@ class ApexServerHandler(BaseHTTPRequestHandler):
     habit_ledger: HabitLedger | None = None
 
     def log_message(self, format: str, *args: Any) -> None:
-        pass
+        return None
 
     def _send_security_headers(self) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
