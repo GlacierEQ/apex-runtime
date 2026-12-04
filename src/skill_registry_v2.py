@@ -12,24 +12,25 @@ import json
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 @dataclass
 class SkillEntry:
     """A registered skill entry."""
+
     id: str
     name: str
     version: str
     path: str
     entrypoint: str
     description: str = ""
-    tags: List[str] = field(default_factory=list)
-    dependencies: List[str] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
+    dependencies: list[str] = field(default_factory=list)
     registered_at: float = 0.0
     updated_at: float = 0.0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "name": self.name,
@@ -51,7 +52,7 @@ class SkillRegistry:
         self.registry_dir = Path(registry_dir).expanduser()
         self.registry_dir.mkdir(parents=True, exist_ok=True)
         self.registry_file = self.registry_dir / "skills.json"
-        self.skills: Dict[str, SkillEntry] = {}
+        self.skills: dict[str, SkillEntry] = {}
         self._load()
 
     def _load(self) -> None:
@@ -80,7 +81,7 @@ class SkillRegistry:
             return True
         return False
 
-    def get(self, skill_id: str) -> Optional[SkillEntry]:
+    def get(self, skill_id: str) -> SkillEntry | None:
         """Get a skill by ID."""
         return self.skills.get(skill_id)
 
@@ -98,35 +99,36 @@ class SkillRegistry:
         self._save()
         return True
 
-    def list_all(self) -> List[SkillEntry]:
+    def list_all(self) -> list[SkillEntry]:
         """List all registered skills."""
         return list(self.skills.values())
 
-    def list_by_tag(self, tag: str) -> List[SkillEntry]:
+    def list_by_tag(self, tag: str) -> list[SkillEntry]:
         """List skills by tag."""
         return [s for s in self.skills.values() if tag in s.tags]
 
-    def search(self, query: str) -> List[SkillEntry]:
+    def search(self, query: str) -> list[SkillEntry]:
         """Search skills by name or description."""
-        results = []
         query_lower = query.lower()
+        return [
+            skill
+            for skill in self.skills.values()
+            if query_lower in skill.name.lower()
+            or query_lower in skill.description.lower()
+        ]
 
-        for skill in self.skills.values():
-            if query_lower in skill.name.lower() or query_lower in skill.description.lower():
-                results.append(skill)
-
-        return results
-
-    def validate_dependencies(self) -> List[str]:
+    def validate_dependencies(self) -> list[str]:
         """Validate all skill dependencies exist."""
-        missing = []
+        missing: list[str] = []
         for skill in self.skills.values():
-            for dep in skill.dependencies:
-                if dep not in self.skills:
-                    missing.append(f"{skill.id} depends on missing {dep}")
+            missing.extend(
+                f"{skill.id} depends on missing {dep}"
+                for dep in skill.dependencies
+                if dep not in self.skills
+            )
         return missing
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get registry statistics."""
         tags = {}
         for skill in self.skills.values():
@@ -136,5 +138,7 @@ class SkillRegistry:
         return {
             "total_skills": len(self.skills),
             "tags": tags,
-            "last_registered": max((s.registered_at for s in self.skills.values()), default=0),
+            "last_registered": max(
+                (s.registered_at for s in self.skills.values()), default=0
+            ),
         }

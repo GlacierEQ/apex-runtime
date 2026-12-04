@@ -14,24 +14,24 @@ Usage:
 from __future__ import annotations
 
 import json
-import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 @dataclass
 class DocPage:
     """A documentation page."""
+
     title: str
     source: str
     content: str
     category: str = "general"
     last_updated: float = 0.0
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "title": self.title,
             "source": self.source,
@@ -44,10 +44,11 @@ class DocPage:
 @dataclass
 class DocSection:
     """A documentation section."""
-    title: str
-    pages: List[DocPage] = field(default_factory=list)
 
-    def to_dict(self) -> Dict[str, Any]:
+    title: str
+    pages: list[DocPage] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
         return {
             "title": self.title,
             "pages": [p.to_dict() for p in self.pages],
@@ -60,8 +61,8 @@ class DocSite:
     def __init__(self, docs_dir: str = "~/.apex/docs") -> None:
         self.docs_dir = Path(docs_dir).expanduser()
         self.docs_dir.mkdir(parents=True, exist_ok=True)
-        self.pages: List[DocPage] = []
-        self.sections: Dict[str, DocSection] = {}
+        self.pages: list[DocPage] = []
+        self.sections: dict[str, DocSection] = {}
 
     def add_repo(self, repo_path: str) -> int:
         """Add documentation from a repository."""
@@ -123,7 +124,7 @@ class DocSite:
 
         return count
 
-    def generate(self) -> Dict[str, Any]:
+    def generate(self) -> dict[str, Any]:
         """Generate documentation site."""
         # Organize by category
         for page in self.pages:
@@ -159,7 +160,7 @@ class DocSite:
 
         return index
 
-    def search(self, query: str) -> List[DocPage]:
+    def search(self, query: str) -> list[DocPage]:
         """Search documentation."""
         results = []
         query_lower = query.lower()
@@ -176,19 +177,19 @@ class DocSite:
 
         return results
 
-    def get_page(self, title: str) -> Optional[DocPage]:
+    def get_page(self, title: str) -> DocPage | None:
         """Get a page by title."""
         for page in self.pages:
             if page.title.lower() == title.lower():
                 return page
         return None
 
-    def _extract_title(self, content: str) -> Optional[str]:
+    def _extract_title(self, content: str) -> str | None:
         """Extract title from markdown content."""
-        for line in content.split("\n"):
-            line = line.strip()
-            if line.startswith("# "):
-                return line[2:].strip()
+        for raw_line in content.split("\n"):
+            stripped = raw_line.strip()
+            if stripped.startswith("# "):
+                return stripped[2:].strip()
         return None
 
     def _detect_category(self, name: str) -> str:
@@ -229,12 +230,12 @@ class DocSite:
 <body>
     <h1>APEX Documentation</h1>
 """
-        for name, section in self.sections.items():
-            html += f'    <div class="section">\n'
-            html += f'        <h2>{section.title}</h2>\n'
+        for section in self.sections.values():
+            html += '    <div class="section">\n'
+            html += f"        <h2>{section.title}</h2>\n"
             for page in section.pages:
                 html += f'        <div class="page"><a href="{page.source}">{page.title}</a></div>\n'
-            html += f'    </div>\n'
+            html += "    </div>\n"
 
         html += "</body>\n</html>"
         return html
@@ -245,7 +246,7 @@ class DocSite:
         md += f"Generated: {time.strftime('%Y-%m-%d %H:%M:%S')}\n\n"
         md += f"Total pages: {len(self.pages)}\n\n"
 
-        for name, section in self.sections.items():
+        for section in self.sections.values():
             md += f"## {section.title}\n\n"
             for page in section.pages:
                 md += f"- [{page.title}]({page.source})\n"

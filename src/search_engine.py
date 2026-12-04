@@ -15,17 +15,17 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any
 
 
 @dataclass
 class SearchResult:
     """A search result."""
+
     path: str
     name: str
     type: str  # file, function, class, skill
@@ -33,7 +33,7 @@ class SearchResult:
     context: str = ""
     line: int = 0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "path": self.path,
             "name": self.name,
@@ -47,14 +47,15 @@ class SearchResult:
 @dataclass
 class IndexEntry:
     """An indexed entry."""
+
     path: str
     name: str
     type: str
     content_hash: str
     indexed_at: float
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "path": self.path,
             "name": self.name,
@@ -121,17 +122,32 @@ class SearchEngine:
                 },
             )
             return True
-        except Exception:
+        except (OSError, UnicodeDecodeError):
             return False
 
     def index_directory(self, dirpath: Path, recursive: bool = True) -> int:
-        """Index a directory."""
+        """Index a directory.
+
+        Hidden and cache components are skipped relative to ``dirpath`` only,
+        so indexing a tree that lives under a hidden parent (e.g. ``~/.hermes``)
+        still indexes its contents.
+        """
+        root = Path(dirpath).expanduser().resolve()
         count = 0
         pattern = "**/*.py" if recursive else "*.py"
 
-        for filepath in dirpath.glob(pattern):
-            # Skip hidden and cache dirs
-            if any(part.startswith(".") or part == "__pycache__" for part in filepath.parts):
+        for filepath in root.glob(pattern):
+            if not filepath.is_file():
+                continue
+            try:
+                rel = filepath.resolve().relative_to(root)
+            except ValueError:
+                continue
+            if any(
+                part.startswith(".") or part == "__pycache__" for part in rel.parts[:-1]
+            ):
+                continue
+            if filepath.name.startswith("."):
                 continue
             if self.index_single_file(filepath):
                 count += 1
@@ -139,7 +155,7 @@ class SearchEngine:
         self._save_index()
         return count
 
-    def index_repo(self, repo_path: str) -> Dict[str, Any]:
+    def index_repo(self, repo_path: str) -> dict[str, Any]:
         """Index a repository."""
         path = Path(repo_path)
         start = time.time()
@@ -154,7 +170,7 @@ class SearchEngine:
             "duration_ms": duration * 1000,
         }
 
-    def search(self, query: str, limit: int = 20) -> List[SearchResult]:
+    def search(self, query: str, limit: int = 20) -> list[SearchResult]:
         """Search the index."""
         results = []
         query_lower = query.lower()
@@ -183,23 +199,25 @@ class SearchEngine:
                 score += 0.5
 
             if score > 0:
-                results.append(SearchResult(
-                    path=path,
-                    name=entry.name,
-                    type=entry.type,
-                    score=score,
-                    context=f"Symbols: {', '.join(symbols[:5])}",
-                ))
+                results.append(
+                    SearchResult(
+                        path=path,
+                        name=entry.name,
+                        type=entry.type,
+                        score=score,
+                        context=f"Symbols: {', '.join(symbols[:5])}",
+                    )
+                )
 
         # Sort by score
         results.sort(key=lambda r: r.score, reverse=True)
         return results[:limit]
 
-    def search_by_type(self, file_type: str) -> List[IndexEntry]:
+    def search_by_type(self, file_type: str) -> list[IndexEntry]:
         """Search by file type."""
         return [e for e in self.index.values() if e.type == file_type]
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get index statistics."""
         types = {}
         for entry in self.index.values():
@@ -230,14 +248,14 @@ class SearchEngine:
 
         return "source"
 
-    def _extract_symbols(self, content: str, file_type: str) -> List[str]:
+    def _extract_symbols(self, content: str, file_type: str) -> list[str]:
         """Extract symbols from content."""
-        symbols = []
-
-        # Python symbols
-        for match in re.finditer(r"^def (\w+)", content, re.MULTILINE):
-            symbols.append(match.group(1))
-        for match in re.finditer(r"^class (\w+)", content, re.MULTILINE):
-            symbols.append(match.group(1))
-
+        symbols = [
+            match.group(1)
+            for match in re.finditer(r"^def (\w+)", content, re.MULTILINE)
+        ]
+        symbols.extend(
+            match.group(1)
+            for match in re.finditer(r"^class (\w+)", content, re.MULTILINE)
+        )
         return symbols

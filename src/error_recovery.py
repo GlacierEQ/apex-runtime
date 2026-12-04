@@ -15,25 +15,26 @@ Usage:
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
 
 
 @dataclass
 class Checkpoint:
     """A recovery checkpoint."""
+
     id: str
     name: str
     timestamp: float
-    files: Dict[str, str]  # path -> content hash
-    metadata: Dict[str, Any] = field(default_factory=dict)
-    parent_id: Optional[str] = None
+    files: dict[str, str]  # path -> content hash
+    metadata: dict[str, Any] = field(default_factory=dict)
+    parent_id: str | None = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "name": self.name,
@@ -47,13 +48,14 @@ class Checkpoint:
 @dataclass
 class RecoveryAction:
     """A recorded recovery action."""
+
     action: str
     timestamp: float
     success: bool
     details: str = ""
-    checkpoint_id: Optional[str] = None
+    checkpoint_id: str | None = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "action": self.action,
             "timestamp": self.timestamp,
@@ -74,8 +76,12 @@ class RecoveryManager:
         self.history_file = self.recovery_dir / "history.jsonl"
         self._checkpoint_counter = 0
 
-    def checkpoint(self, name: str, files: Optional[List[str]] = None,
-                   metadata: Optional[Dict[str, Any]] = None) -> Checkpoint:
+    def checkpoint(
+        self,
+        name: str,
+        files: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> Checkpoint:
         """Create a checkpoint."""
         self._checkpoint_counter += 1
         cp_id = f"cp_{int(time.time())}_{self._checkpoint_counter}"
@@ -88,6 +94,7 @@ class RecoveryManager:
                 if path.exists():
                     content = path.read_bytes()
                     import hashlib
+
                     file_hashes[str(path)] = hashlib.sha256(content).hexdigest()[:16]
 
         checkpoint = Checkpoint(
@@ -111,22 +118,31 @@ class RecoveryManager:
         """Rollback to a checkpoint."""
         cp_file = self.checkpoints_dir / f"{checkpoint_id}.json"
         if not cp_file.exists():
-            self._record_action("rollback_failed", False, f"Checkpoint not found: {checkpoint_id}")
+            self._record_action(
+                "rollback_failed", False, f"Checkpoint not found: {checkpoint_id}"
+            )
             return False
 
         checkpoint = Checkpoint(**json.loads(cp_file.read_text()))
 
         # Verify files still exist
-        for filepath, expected_hash in checkpoint.files.items():
+        for filepath in checkpoint.files:
             path = Path(filepath)
             if not path.exists():
-                self._record_action("rollback_failed", False, f"File missing: {filepath}")
+                self._record_action(
+                    "rollback_failed", False, f"File missing: {filepath}"
+                )
                 return False
 
-        self._record_action("rollback_success", True, f"Rolled back to: {checkpoint.name}", checkpoint_id)
+        self._record_action(
+            "rollback_success",
+            True,
+            f"Rolled back to: {checkpoint.name}",
+            checkpoint_id,
+        )
         return True
 
-    def create_backup(self, filepath: str) -> Optional[str]:
+    def create_backup(self, filepath: str) -> str | None:
         """Create a backup of a file."""
         path = Path(filepath)
         if not path.exists():
@@ -148,7 +164,9 @@ class RecoveryManager:
         target = Path(target_path)
 
         if not backup.exists():
-            self._record_action("restore_failed", False, f"Backup not found: {backup_path}")
+            self._record_action(
+                "restore_failed", False, f"Backup not found: {backup_path}"
+            )
             return False
 
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -156,7 +174,7 @@ class RecoveryManager:
         self._record_action("restore_success", True, f"Restored: {target_path}")
         return True
 
-    def list_checkpoints(self) -> List[Checkpoint]:
+    def list_checkpoints(self) -> list[Checkpoint]:
         """List all checkpoints."""
         checkpoints = []
         for cp_file in sorted(self.checkpoints_dir.glob("cp_*.json")):
@@ -164,7 +182,7 @@ class RecoveryManager:
             checkpoints.append(Checkpoint(**data))
         return checkpoints
 
-    def get_history(self, limit: int = 50) -> List[RecoveryAction]:
+    def get_history(self, limit: int = 50) -> list[RecoveryAction]:
         """Get recovery history."""
         if not self.history_file.exists():
             return []
@@ -177,8 +195,9 @@ class RecoveryManager:
                 actions.append(RecoveryAction(**data))
         return actions
 
-    def safe_execute(self, func: Callable, checkpoint_name: str,
-                     files: Optional[List[str]] = None) -> Any:
+    def safe_execute(
+        self, func: Callable, checkpoint_name: str, files: list[str] | None = None
+    ) -> Any:
         """Execute a function with automatic rollback on failure."""
         cp = self.checkpoint(checkpoint_name, files)
         try:
@@ -190,8 +209,13 @@ class RecoveryManager:
             self.rollback(cp.id)
             raise
 
-    def _record_action(self, action: str, success: bool, details: str = "",
-                       checkpoint_id: Optional[str] = None) -> None:
+    def _record_action(
+        self,
+        action: str,
+        success: bool,
+        details: str = "",
+        checkpoint_id: str | None = None,
+    ) -> None:
         """Record a recovery action."""
         entry = RecoveryAction(
             action=action,

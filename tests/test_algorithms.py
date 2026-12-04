@@ -28,7 +28,7 @@ class TestRealAlgorithms(unittest.TestCase):
         signal = [1.0 + 0.0j, 2.0 + 0.0j, 3.0 + 0.0j, 4.0 + 0.0j]
         transformed = cooley_tukey_fft(signal, inverse=False)
         inversed = cooley_tukey_fft(transformed, inverse=True)
-        for orig, recovered in zip(signal, inversed):
+        for orig, recovered in zip(signal, inversed, strict=True):
             self.assertAlmostEqual(orig.real, recovered.real, places=7)
             self.assertAlmostEqual(orig.imag, recovered.imag, places=7)
 

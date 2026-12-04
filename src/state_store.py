@@ -14,25 +14,24 @@ Usage:
 
 from __future__ import annotations
 
-import hashlib
 import json
-import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 @dataclass
 class StateEntry:
     """A single state entry."""
+
     key: str
     value: Any
     timestamp: float
     session_id: str = ""
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "key": self.key,
             "value": self.value,
@@ -83,7 +82,7 @@ class StateStore:
             return entry.get("value", default)
         return default
 
-    def get_entry(self, key: str) -> Optional[StateEntry]:
+    def get_entry(self, key: str) -> StateEntry | None:
         """Get full state entry."""
         data = self.state.get(key)
         if data:
@@ -98,11 +97,11 @@ class StateStore:
             return True
         return False
 
-    def keys(self) -> List[str]:
+    def keys(self) -> list[str]:
         """Get all keys."""
         return list(self.state.keys())
 
-    def items(self) -> Dict[str, Any]:
+    def items(self) -> dict[str, Any]:
         """Get all items."""
         return {k: v.get("value") for k, v in self.state.items()}
 
@@ -111,7 +110,7 @@ class StateStore:
         self.state = {}
         self._save()
 
-    def history(self, limit: int = 50) -> List[StateEntry]:
+    def history(self, limit: int = 50) -> list[StateEntry]:
         """Get state history."""
         if not self.history_file.exists():
             return []
@@ -129,18 +128,19 @@ class StateStore:
         with open(self.history_file, "a") as f:
             f.write(json.dumps(entry.to_dict(), default=str) + "\n")
 
-    def search(self, query: str) -> List[StateEntry]:
+    def search(self, query: str) -> list[StateEntry]:
         """Search state by key or value."""
         results = []
         query_lower = query.lower()
         for key, data in self.state.items():
-            if query_lower in key.lower():
-                results.append(StateEntry(**data))
-            elif query_lower in str(data.get("value", "")).lower():
+            if (
+                query_lower in key.lower()
+                or query_lower in str(data.get("value", "")).lower()
+            ):
                 results.append(StateEntry(**data))
         return results
 
-    def export(self) -> Dict[str, Any]:
+    def export(self) -> dict[str, Any]:
         """Export all state."""
         return {
             "state": self.state,
@@ -148,7 +148,7 @@ class StateStore:
             "exported_at": time.time(),
         }
 
-    def import_state(self, data: Dict[str, Any]) -> None:
+    def import_state(self, data: dict[str, Any]) -> None:
         """Import state from export."""
         if "state" in data:
             self.state.update(data["state"])

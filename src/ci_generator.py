@@ -15,18 +15,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 
 @dataclass
 class CIWorkflow:
     """A GitHub Actions workflow."""
+
     name: str
     filename: str
     content: str
-    triggers: List[str] = field(default_factory=list)
+    triggers: list[str] = field(default_factory=list)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "filename": self.filename,
@@ -37,7 +38,7 @@ class CIWorkflow:
 class CIGenerator:
     """Generates GitHub Actions workflows."""
 
-    def generate(self, repo_name: str, features: List[str]) -> List[CIWorkflow]:
+    def generate(self, repo_name: str, features: list[str]) -> list[CIWorkflow]:
         """Generate workflows for a repository."""
         workflows = []
 
@@ -54,9 +55,9 @@ class CIGenerator:
 
         return workflows
 
-    def _generate_ci(self, repo_name: str, features: List[str]) -> CIWorkflow:
+    def _generate_ci(self, repo_name: str, features: list[str]) -> CIWorkflow:
         """Generate CI workflow."""
-        content = f"""name: CI
+        content = """name: CI
 
 on:
   push:
@@ -77,7 +78,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: ${{{{ matrix.python-version }}}}
+          python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
         run: |
@@ -131,7 +132,7 @@ jobs:
 
     def _generate_release(self, repo_name: str) -> CIWorkflow:
         """Generate release workflow."""
-        content = f"""name: Release
+        content = """name: Release
 
 on:
   push:
@@ -147,10 +148,10 @@ jobs:
       - name: Create Release
         uses: actions/create-release@v1
         env:
-          GITHUB_TOKEN: ${{{{ secrets.GITHUB_TOKEN }}}}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tag_name: ${{{{ github.ref }}}}
-          release_name: Release ${{{{ github.ref }}}}
+          tag_name: ${{ github.ref }}
+          release_name: Release ${{ github.ref }}
           draft: false
           prerelease: false
 """
@@ -162,7 +163,9 @@ jobs:
             triggers=["push_tags"],
         )
 
-    def write_workflows(self, output_dir: Path, workflows: List[CIWorkflow]) -> List[Path]:
+    def write_workflows(
+        self, output_dir: Path, workflows: list[CIWorkflow]
+    ) -> list[Path]:
         """Write workflow files to disk."""
         output_dir.mkdir(parents=True, exist_ok=True)
         files = []

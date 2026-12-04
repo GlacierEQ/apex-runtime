@@ -68,7 +68,7 @@ class ReversibleReactionKinetics:
                     r_r *= max(0.0, conc[s]) ** nu
 
                 net_rate = r_f - r_r
-                derivatives: dict[str, float] = {s: 0.0 for s in species_list}
+                derivatives: dict[str, float] = dict.fromkeys(species_list, 0.0)
 
                 for nu, s in self.reactants:
                     derivatives[s] -= nu * net_rate

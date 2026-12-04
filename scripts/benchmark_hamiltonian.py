@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+
 from apex_runtime.physics.symplectic import (
     ForestRuthIntegrator,
     SymplecticState,
@@ -72,13 +73,25 @@ def run_benchmark() -> None:
     rk_q = list(q_init)
     rk_p = list(p_init)
 
-    print("================================================================================")
+    print(
+        "================================================================================"
+    )
     print(" HAMILTONIAN ENERGY CONSERVATION BENCHMARK: SYMPLECTIC FOREST-RUTH VS RK4")
-    print("================================================================================")
-    print(f"Initial Energy H_0 = {h_0:.10f} | Timestep dt = {dt} | Total Steps = {total_steps}")
-    print("--------------------------------------------------------------------------------")
-    print(f"{'Step':<8} | {'FR Energy':<16} | {'FR Rel Error':<14} | {'RK4 Energy':<16} | {'RK4 Rel Error':<14}")
-    print("--------------------------------------------------------------------------------")
+    print(
+        "================================================================================"
+    )
+    print(
+        f"Initial Energy H_0 = {h_0:.10f} | Timestep dt = {dt} | Total Steps = {total_steps}"
+    )
+    print(
+        "--------------------------------------------------------------------------------"
+    )
+    print(
+        f"{'Step':<8} | {'FR Energy':<16} | {'FR Rel Error':<14} | {'RK4 Energy':<16} | {'RK4 Rel Error':<14}"
+    )
+    print(
+        "--------------------------------------------------------------------------------"
+    )
 
     for step in range(1, total_steps + 1):
         fr_integrator.step(fr_state, dt, kepler_acceleration)
@@ -91,18 +104,28 @@ def run_benchmark() -> None:
             h_rk4 = kepler_hamiltonian(rk_q, rk_p)
             err_rk4 = abs((h_rk4 - h_0) / h_0)
 
-            print(f"{step:<8} | {h_fr:<16.10f} | {err_fr:<14.2e} | {h_rk4:<16.10f} | {err_rk4:<14.2e}")
+            print(
+                f"{step:<8} | {h_fr:<16.10f} | {err_fr:<14.2e} | {h_rk4:<16.10f} | {err_rk4:<14.2e}"
+            )
 
-    print("--------------------------------------------------------------------------------")
+    print(
+        "--------------------------------------------------------------------------------"
+    )
     h_fr_final = kepler_hamiltonian(fr_state.positions[0], fr_state.velocities[0])
     err_fr_final = abs((h_fr_final - h_0) / h_0)
     h_rk_final = kepler_hamiltonian(rk_q, rk_p)
     err_rk_final = abs((h_rk_final - h_0) / h_0)
 
     print(f"VERDICT AFTER {total_steps} STEPS:")
-    print(f"  Forest-Ruth Symplectic Max Error: {err_fr_final:.4e} (Hamiltonian conserved)")
-    print(f"  Runge-Kutta 4th-Order Error:     {err_rk_final:.4e} (Secular energy drift)")
-    print("================================================================================")
+    print(
+        f"  Forest-Ruth Symplectic Max Error: {err_fr_final:.4e} (Hamiltonian conserved)"
+    )
+    print(
+        f"  Runge-Kutta 4th-Order Error:     {err_rk_final:.4e} (Secular energy drift)"
+    )
+    print(
+        "================================================================================"
+    )
 
 
 if __name__ == "__main__":

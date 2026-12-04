@@ -3,27 +3,30 @@
 Tests for Apex Runtime — All 8 Engines
 """
 
-import json
 import sys
-import pytest
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from state_store import StateStore, StateEntry
-from ci_generator import CIGenerator, CIWorkflow
+from ci_generator import CIGenerator
 from connector_runtime import (
-    ConnectorRuntime, BaseConnector, GitHubConnector, FilesystemConnector,
-    ConnectorStatus, ConnectorInfo,
+    BaseConnector,
+    ConnectorRuntime,
+    ConnectorStatus,
+    FilesystemConnector,
+    GitHubConnector,
 )
-from search_engine import SearchEngine, SearchResult, IndexEntry
-from monitoring import HealthMonitor, HealthCheck, HealthReport, HealthStatus
-from error_recovery import RecoveryManager, Checkpoint, RecoveryAction
-from doc_site import DocSite, DocPage, DocSection
-from skill_registry import SkillRegistry, SkillInfo
-
+from doc_site import DocSite
+from error_recovery import RecoveryManager
+from monitoring import HealthCheck, HealthMonitor, HealthReport, HealthStatus
+from search_engine import SearchEngine
+from skill_registry import SkillRegistry
+from state_store import StateStore
 
 # ─── State Store Tests ───────────────────────────────────────────────────────
+
 
 class TestStateStore:
     def test_set_and_get(self, tmp_path):
@@ -73,6 +76,7 @@ class TestStateStore:
 
 # ─── CI Generator Tests ─────────────────────────────────────────────────────
 
+
 class TestCIGenerator:
     def test_generate_ci(self):
         gen = CIGenerator()
@@ -100,6 +104,7 @@ class TestCIGenerator:
 
 
 # ─── Connector Runtime Tests ────────────────────────────────────────────────
+
 
 class TestBaseConnector:
     def test_register_tool(self):
@@ -161,6 +166,7 @@ class TestConnectorRuntime:
 
 # ─── Search Engine Tests ─────────────────────────────────────────────────────
 
+
 class TestSearchEngine:
     def test_index_file(self, tmp_path):
         engine = SearchEngine(str(tmp_path / "index"))
@@ -177,6 +183,20 @@ class TestSearchEngine:
 
         count = engine.index_directory(tmp_path)
         assert count == 2
+
+    def test_index_directory_under_hidden_ancestor(self, tmp_path):
+        # Regression: hidden components of the path *above* the indexed root
+        # (e.g. a pytest tmp_path under ~/.hermes) must not be skipped.
+        hidden_parent = tmp_path / ".hidden"
+        hidden_parent.mkdir()
+        target = hidden_parent / "src"
+        target.mkdir()
+        (target / "a.py").write_text("def a(): pass")
+        (target / "b.py").write_text("def b(): pass")
+
+        engine = SearchEngine(str(tmp_path / "index"))
+        assert engine.index_directory(target) == 2
+        assert len(engine.search("a")) == 1
 
     def test_search(self, tmp_path):
         engine = SearchEngine(str(tmp_path / "index"))
@@ -207,6 +227,7 @@ class TestSearchEngine:
 
 
 # ─── Monitoring Tests ────────────────────────────────────────────────────────
+
 
 class TestHealthCheck:
     def test_to_dict(self):
@@ -268,6 +289,7 @@ class TestHealthMonitor:
 
 # ─── Integration Tests ───────────────────────────────────────────────────────
 
+
 class TestIntegration:
     def test_full_workflow(self, tmp_path):
         """Test complete runtime workflow."""
@@ -295,6 +317,7 @@ class TestIntegration:
 
 
 # ─── Error Recovery Tests ────────────────────────────────────────────────────
+
 
 class TestRecoveryManager:
     def test_checkpoint(self, tmp_path):
@@ -354,6 +377,7 @@ class TestRecoveryManager:
 
 # ─── Documentation Site Tests ────────────────────────────────────────────────
 
+
 class TestDocSite:
     def test_add_repo(self, tmp_path):
         site = DocSite(str(tmp_path / "docs"))
@@ -398,11 +422,14 @@ class TestDocSite:
 
 # ─── Skill Registry Tests ────────────────────────────────────────────────────
 
+
 class TestSkillRegistry:
     def test_register(self, tmp_path):
         registry = SkillRegistry(str(tmp_path / "skills"))
         skill_file = tmp_path / "test_skill.md"
-        skill_file.write_text("# Test Skill\n\nDescription of skill.\n\ntags: python, testing\ntrigger: when testing")
+        skill_file.write_text(
+            "# Test Skill\n\nDescription of skill.\n\ntags: python, testing\ntrigger: when testing"
+        )
 
         skill = registry.register(str(skill_file))
         assert skill.name == "test_skill"
@@ -420,7 +447,9 @@ class TestSkillRegistry:
 
     def test_search(self, tmp_path):
         registry = SkillRegistry(str(tmp_path / "skills"))
-        (tmp_path / "mcp_skill.md").write_text("# MCP Connector\n\nConnect to MCP servers.")
+        (tmp_path / "mcp_skill.md").write_text(
+            "# MCP Connector\n\nConnect to MCP servers."
+        )
         registry.register(str(tmp_path / "mcp_skill.md"))
 
         results = registry.search("MCP")

@@ -67,7 +67,7 @@ def multiply_polynomials(
     spectrum_a = cooley_tukey_fft(complex_a, inverse=False)
     spectrum_b = cooley_tukey_fft(complex_b, inverse=False)
 
-    spectrum_product = [a * b for a, b in zip(spectrum_a, spectrum_b)]
+    spectrum_product = [a * b for a, b in zip(spectrum_a, spectrum_b, strict=True)]
     convolved = cooley_tukey_fft(spectrum_product, inverse=True)
 
     return [x.real for x in convolved[:target_degree]]

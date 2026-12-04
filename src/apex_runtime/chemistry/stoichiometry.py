@@ -21,11 +21,11 @@ class BalancedReaction:
     def format_equation(self) -> str:
         r_terms = [
             f"{c if c > 1 else ''}{mol}"
-            for c, mol in zip(self.reactant_coefficients, self.reactants)
+            for c, mol in zip(self.reactant_coefficients, self.reactants, strict=True)
         ]
         p_terms = [
             f"{c if c > 1 else ''}{mol}"
-            for c, mol in zip(self.product_coefficients, self.products)
+            for c, mol in zip(self.product_coefficients, self.products, strict=True)
         ]
         return f"{' + '.join(r_terms)} -> {' + '.join(p_terms)}"
 
@@ -42,9 +42,13 @@ def balance_reaction(equation: str) -> BalancedReaction:
     product_coeffs = final_coeffs[n_reactants:]
 
     r_mass = sum(
-        c * calculate_molar_mass(m) for c, m in zip(reactant_coeffs, reactants)
+        c * calculate_molar_mass(m)
+        for c, m in zip(reactant_coeffs, reactants, strict=True)
     )
-    p_mass = sum(c * calculate_molar_mass(m) for c, m in zip(product_coeffs, products))
+    p_mass = sum(
+        c * calculate_molar_mass(m)
+        for c, m in zip(product_coeffs, products, strict=True)
+    )
 
     return BalancedReaction(
         raw_equation=equation,

@@ -1,17 +1,63 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=75.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "apex-runtime"
 version = "1.0.0"
-description = "APEX Mastercraft Runtime State for Elite Pro Coding, Real Physics, Chemistry, Algorithms, Memory & Habits"
+description = "Deterministic scientific computing, algorithms, bi-temporal memory, and supervised systems runtime"
 readme = "README.md"
-requires-python = ">=3.10"
+license = "MIT"
+requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
 apex-runtime = "apex_runtime.cli:main"
 
+[dependency-groups]
+dev = [
+    "hypothesis>=6.100",
+    "mypy>=1.15",
+    "pytest>=9.0",
+    "pytest-cov>=6.0",
+    "ruff>=0.15",
+]
+
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["apex_runtime*"]
+
+[tool.setuptools.package-data]
+"apex_runtime.server" = ["static/*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+[tool.coverage.run]
+source = ["apex_runtime"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 80
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "C4", "C901", "SIM", "PERF", "BLE", "PLW"]
+ignore = ["E501"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+mypy_path = "src"
+packages = ["apex_runtime"]

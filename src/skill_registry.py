@@ -18,23 +18,24 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 @dataclass
 class SkillInfo:
     """Information about a skill."""
+
     name: str
     description: str
     path: str
     category: str = "general"
-    tags: List[str] = field(default_factory=list)
-    triggers: List[str] = field(default_factory=list)
-    tools: List[str] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
+    triggers: list[str] = field(default_factory=list)
+    tools: list[str] = field(default_factory=list)
     version: str = "1.0.0"
     registered_at: float = 0.0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "description": self.description,
@@ -55,7 +56,7 @@ class SkillRegistry:
         self.registry_dir = Path(registry_dir).expanduser()
         self.registry_dir.mkdir(parents=True, exist_ok=True)
         self.registry_file = self.registry_dir / "registry.json"
-        self.skills: Dict[str, SkillInfo] = {}
+        self.skills: dict[str, SkillInfo] = {}
         self._load()
 
     def _load(self) -> None:
@@ -130,19 +131,19 @@ class SkillRegistry:
             return True
         return False
 
-    def get(self, name: str) -> Optional[SkillInfo]:
+    def get(self, name: str) -> SkillInfo | None:
         """Get a skill by name."""
         return self.skills.get(name)
 
-    def list_all(self) -> List[SkillInfo]:
+    def list_all(self) -> list[SkillInfo]:
         """List all registered skills."""
         return list(self.skills.values())
 
-    def list_by_category(self, category: str) -> List[SkillInfo]:
+    def list_by_category(self, category: str) -> list[SkillInfo]:
         """List skills by category."""
         return [s for s in self.skills.values() if s.category == category]
 
-    def search(self, query: str) -> List[SkillInfo]:
+    def search(self, query: str) -> list[SkillInfo]:
         """Search skills by name, description, or tags."""
         results = []
         query_lower = query.lower()
@@ -166,11 +167,11 @@ class SkillRegistry:
 
         return results
 
-    def get_categories(self) -> List[str]:
+    def get_categories(self) -> list[str]:
         """Get all categories."""
-        return list(set(s.category for s in self.skills.values()))
+        return list({s.category for s in self.skills.values()})
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get registry statistics."""
         categories = {}
         for skill in self.skills.values():
@@ -179,7 +180,9 @@ class SkillRegistry:
         return {
             "total_skills": len(self.skills),
             "categories": categories,
-            "last_registered": max((s.registered_at for s in self.skills.values()), default=0),
+            "last_registered": max(
+                (s.registered_at for s in self.skills.values()), default=0
+            ),
         }
 
     def _extract_description(self, content: str) -> str:
@@ -201,7 +204,7 @@ class SkillRegistry:
 
         return " ".join(description_lines)[:200]
 
-    def _extract_tags(self, content: str) -> List[str]:
+    def _extract_tags(self, content: str) -> list[str]:
         """Extract tags from content."""
         tags = []
 
@@ -218,7 +221,7 @@ class SkillRegistry:
 
         return list(set(tags))
 
-    def _extract_triggers(self, content: str) -> List[str]:
+    def _extract_triggers(self, content: str) -> list[str]:
         """Extract trigger phrases from content."""
         triggers = []
 
@@ -235,7 +238,7 @@ class SkillRegistry:
 
         return triggers
 
-    def _extract_tools(self, content: str) -> List[str]:
+    def _extract_tools(self, content: str) -> list[str]:
         """Extract tools from content."""
         tools = []
 

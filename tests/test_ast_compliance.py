@@ -17,8 +17,9 @@ class TestASTCompliance(unittest.TestCase):
         all_violations: list[str] = []
         for f in py_files:
             violations = gate.check_file(f)
-            for v in violations:
-                all_violations.append(f"{f.name}: [{v.rule_name}] {v.message}")
+            all_violations.extend(
+                f"{f.name}: [{v.rule_name}] {v.message}" for v in violations
+            )
 
         self.assertEqual(all_violations, [])
 

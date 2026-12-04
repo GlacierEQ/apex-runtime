@@ -14,13 +14,12 @@ Usage:
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import time
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 class HealthStatus(Enum):
@@ -33,13 +32,14 @@ class HealthStatus(Enum):
 @dataclass
 class HealthCheck:
     """A single health check."""
+
     name: str
     status: HealthStatus
     message: str
     timestamp: float
-    details: Dict[str, Any] = field(default_factory=dict)
+    details: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "status": self.status.value,
@@ -52,12 +52,13 @@ class HealthCheck:
 @dataclass
 class HealthReport:
     """Aggregated health report."""
+
     status: HealthStatus
-    checks: List[HealthCheck]
+    checks: list[HealthCheck]
     timestamp: float
     uptime: float = 0.0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "status": self.status.value,
             "checks": [c.to_dict() for c in self.checks],
@@ -95,27 +96,31 @@ class HealthMonitor:
         self.reports_file = self.monitor_dir / "reports.jsonl"
         self._start_time = time.time()
 
-    def check_repo(self, repo_path: str) -> List[HealthCheck]:
+    def check_repo(self, repo_path: str) -> list[HealthCheck]:
         """Check health of a repository."""
         checks = []
         path = Path(repo_path)
 
         # Check if directory exists
         if not path.exists():
-            checks.append(HealthCheck(
-                name="exists",
-                status=HealthStatus.CRITICAL,
-                message=f"Repository not found: {repo_path}",
-                timestamp=time.time(),
-            ))
+            checks.append(
+                HealthCheck(
+                    name="exists",
+                    status=HealthStatus.CRITICAL,
+                    message=f"Repository not found: {repo_path}",
+                    timestamp=time.time(),
+                )
+            )
             return checks
 
-        checks.append(HealthCheck(
-            name="exists",
-            status=HealthStatus.HEALTHY,
-            message="Repository exists",
-            timestamp=time.time(),
-        ))
+        checks.append(
+            HealthCheck(
+                name="exists",
+                status=HealthStatus.HEALTHY,
+                message="Repository exists",
+                timestamp=time.time(),
+            )
+        )
 
         # Check git status
         try:
@@ -125,60 +130,75 @@ class HealthMonitor:
                 capture_output=True,
                 text=True,
                 timeout=5,
+                check=False,
             )
             if result.stdout.strip():
-                checks.append(HealthCheck(
-                    name="git_clean",
-                    status=HealthStatus.WARNING,
-                    message=f"Uncommitted changes: {len(result.stdout.strip().splitlines())} files",
-                    timestamp=time.time(),
-                ))
+                checks.append(
+                    HealthCheck(
+                        name="git_clean",
+                        status=HealthStatus.WARNING,
+                        message=f"Uncommitted changes: {len(result.stdout.strip().splitlines())} files",
+                        timestamp=time.time(),
+                    )
+                )
             else:
-                checks.append(HealthCheck(
+                checks.append(
+                    HealthCheck(
+                        name="git_clean",
+                        status=HealthStatus.HEALTHY,
+                        message="Working directory clean",
+                        timestamp=time.time(),
+                    )
+                )
+        except (OSError, subprocess.SubprocessError) as e:
+            checks.append(
+                HealthCheck(
                     name="git_clean",
-                    status=HealthStatus.HEALTHY,
-                    message="Working directory clean",
+                    status=HealthStatus.UNKNOWN,
+                    message=f"Git check failed: {e}",
                     timestamp=time.time(),
-                ))
-        except Exception as e:
-            checks.append(HealthCheck(
-                name="git_clean",
-                status=HealthStatus.UNKNOWN,
-                message=f"Git check failed: {e}",
-                timestamp=time.time(),
-            ))
+                )
+            )
 
         # Check for tests
         tests_dir = path / "tests"
         if tests_dir.exists():
             test_files = list(tests_dir.glob("test_*.py"))
-            checks.append(HealthCheck(
-                name="tests_exist",
-                status=HealthStatus.HEALTHY if test_files else HealthStatus.WARNING,
-                message=f"Found {len(test_files)} test files",
-                timestamp=time.time(),
-                details={"test_files": [str(f.name) for f in test_files]},
-            ))
+            checks.append(
+                HealthCheck(
+                    name="tests_exist",
+                    status=HealthStatus.HEALTHY if test_files else HealthStatus.WARNING,
+                    message=f"Found {len(test_files)} test files",
+                    timestamp=time.time(),
+                    details={"test_files": [str(f.name) for f in test_files]},
+                )
+            )
         else:
-            checks.append(HealthCheck(
-                name="tests_exist",
-                status=HealthStatus.WARNING,
-                message="No tests directory found",
-                timestamp=time.time(),
-            ))
+            checks.append(
+                HealthCheck(
+                    name="tests_exist",
+                    status=HealthStatus.WARNING,
+                    message="No tests directory found",
+                    timestamp=time.time(),
+                )
+            )
 
         # Check for README
         readme = path / "README.md"
-        checks.append(HealthCheck(
-            name="readme_exists",
-            status=HealthStatus.HEALTHY if readme.exists() else HealthStatus.WARNING,
-            message="README.md exists" if readme.exists() else "No README.md",
-            timestamp=time.time(),
-        ))
+        checks.append(
+            HealthCheck(
+                name="readme_exists",
+                status=HealthStatus.HEALTHY
+                if readme.exists()
+                else HealthStatus.WARNING,
+                message="README.md exists" if readme.exists() else "No README.md",
+                timestamp=time.time(),
+            )
+        )
 
         return checks
 
-    def check_all_repos(self, repo_paths: List[str]) -> HealthReport:
+    def check_all_repos(self, repo_paths: list[str]) -> HealthReport:
         """Check health of all repos."""
         all_checks = []
         for path in repo_paths:
@@ -209,7 +229,7 @@ class HealthMonitor:
         with open(self.reports_file, "a") as f:
             f.write(json.dumps(report.to_dict(), default=str) + "\n")
 
-    def get_report(self, limit: int = 10) -> Optional[HealthReport]:
+    def get_report(self, limit: int = 10) -> HealthReport | None:
         """Get latest health report."""
         if not self.reports_file.exists():
             return None
@@ -226,7 +246,7 @@ class HealthMonitor:
             uptime=latest.get("uptime", 0),
         )
 
-    def get_history(self, limit: int = 50) -> List[HealthReport]:
+    def get_history(self, limit: int = 50) -> list[HealthReport]:
         """Get health history."""
         if not self.reports_file.exists():
             return []
@@ -236,10 +256,12 @@ class HealthMonitor:
         for line in lines[-limit:]:
             if line:
                 data = json.loads(line)
-                reports.append(HealthReport(
-                    status=HealthStatus(data["status"]),
-                    checks=[HealthCheck(**c) for c in data["checks"]],
-                    timestamp=data["timestamp"],
-                    uptime=data.get("uptime", 0),
-                ))
+                reports.append(
+                    HealthReport(
+                        status=HealthStatus(data["status"]),
+                        checks=[HealthCheck(**c) for c in data["checks"]],
+                        timestamp=data["timestamp"],
+                        uptime=data.get("uptime", 0),
+                    )
+                )
         return reports
