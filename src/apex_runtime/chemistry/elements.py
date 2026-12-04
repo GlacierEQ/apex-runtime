@@ -34,13 +34,47 @@ PERIODIC_TABLE: dict[str, ElementInfo] = {
     "Ar": ElementInfo(18, "Ar", "Argon", 39.948, 0),
     "K": ElementInfo(19, "K", "Potassium", 39.098, 1),
     "Ca": ElementInfo(20, "Ca", "Calcium", 40.078, 2),
+    "Cr": ElementInfo(24, "Cr", "Chromium", 51.9961, 3),
+    "Mn": ElementInfo(25, "Mn", "Manganese", 54.938044, 2),
     "Fe": ElementInfo(26, "Fe", "Iron", 55.845, 3),
+    "Co": ElementInfo(27, "Co", "Cobalt", 58.933194, 2),
+    "Ni": ElementInfo(28, "Ni", "Nickel", 58.6934, 2),
     "Cu": ElementInfo(29, "Cu", "Copper", 63.546, 2),
     "Zn": ElementInfo(30, "Zn", "Zinc", 65.38, 2),
+    "Br": ElementInfo(35, "Br", "Bromine", 79.904, 1),
     "Ag": ElementInfo(47, "Ag", "Silver", 107.868, 1),
+    "Sn": ElementInfo(50, "Sn", "Tin", 118.71, 4),
+    "I": ElementInfo(53, "I", "Iodine", 126.90447, 1),
+    "Ba": ElementInfo(56, "Ba", "Barium", 137.327, 2),
+    "Pt": ElementInfo(78, "Pt", "Platinum", 195.084, 4),
     "Au": ElementInfo(79, "Au", "Gold", 196.967, 3),
+    "Hg": ElementInfo(80, "Hg", "Mercury", 200.592, 2),
     "Pb": ElementInfo(82, "Pb", "Lead", 207.2, 2),
+    "U": ElementInfo(92, "U", "Uranium", 238.02891, 6),
 }
+
+
+def split_formula_and_charge(formula: str) -> tuple[str, int]:
+    cleaned = formula.strip()
+    if cleaned == "e-":
+        return "", -1
+    caret_match = re.match(r"^(.*)\^(\d*)([+-])$", cleaned)
+    if caret_match:
+        body, mag_str, sign = caret_match.groups()
+        mag = int(mag_str) if mag_str else 1
+        return body, mag if sign == "+" else -mag
+    bare_match = re.match(r"^(.*?)([+-])$", cleaned)
+    if bare_match:
+        body, sign = bare_match.groups()
+        return body, 1 if sign == "+" else -1
+    return cleaned, 0
+
+
+def parse_species_formula(formula: str) -> tuple[dict[str, int], int]:
+    body, charge = split_formula_and_charge(formula)
+    if not body:
+        return {}, charge
+    return parse_formula(body), charge
 
 
 def parse_formula(formula: str) -> dict[str, int]:
@@ -85,7 +119,9 @@ def parse_formula(formula: str) -> dict[str, int]:
 
         return counts
 
-    clean_formula = formula.strip()
+    clean_formula, _charge = split_formula_and_charge(formula)
+    if not clean_formula:
+        return {}
     return parse_tokens(clean_formula)
 
 
