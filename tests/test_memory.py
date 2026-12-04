@@ -63,12 +63,23 @@ class TestPerfectMemory(unittest.TestCase):
         self.assertIsNone(self.store.get_working_state("non_existent"))
 
     def test_estate_bridge_sync(self) -> None:
-        bridge = EstateMemoryBridge(self.store)
+        continuation_file = Path(self.temp_dir.name) / "continuation.json"
+        continuation_file.write_text(
+            '{"mission": "verify_portable_runtime", "last_verified_state": "GREEN"}',
+            encoding="utf-8",
+        )
+        bridge = EstateMemoryBridge(self.store, continuity_path=continuation_file)
         synced = bridge.sync_continuation_state()
-        if synced:
-            self.assertIn("mission", synced)
-            fact = self.store.query_facts(subject="ESTATE_MISSION")
-            self.assertGreater(len(fact), 0)
+        self.assertEqual(synced["mission"], "verify_portable_runtime")
+        self.assertEqual(synced["last_verified_state"], "GREEN")
+        facts = self.store.query_facts(subject="ESTATE_MISSION")
+        self.assertEqual(len(facts), 1)
+        self.assertEqual(facts[0].object_value, "verify_portable_runtime")
+
+    def test_estate_bridge_missing_file_returns_empty(self) -> None:
+        missing = Path(self.temp_dir.name) / "does_not_exist.json"
+        bridge = EstateMemoryBridge(self.store, continuity_path=missing)
+        self.assertEqual(bridge.sync_continuation_state(), {})
 
 
 if __name__ == "__main__":

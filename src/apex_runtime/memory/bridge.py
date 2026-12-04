@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from .store import BiTemporalMemoryStore
@@ -13,15 +14,20 @@ class EstateMemoryBridge:
         continuity_path: Path | None = None,
     ) -> None:
         self.store = store
-        self.continuity_path = continuity_path or Path(
-            "/root/workspace/.glaciereq/continuation.json"
+        env_path = os.environ.get("APEX_CONTINUATION_PATH")
+        default_path = (
+            Path(env_path) if env_path else Path.home() / ".apex" / "continuation.json"
         )
+        self.continuity_path = continuity_path or default_path
 
     def sync_continuation_state(self) -> dict[str, str]:
-        if not self.continuity_path.is_file():
+        try:
+            if not self.continuity_path.is_file():
+                return {}
+            content = self.continuity_path.read_text(encoding="utf-8")
+        except OSError:
             return {}
 
-        content = self.continuity_path.read_text(encoding="utf-8")
         data = json.loads(content)
         synced: dict[str, str] = {}
 
