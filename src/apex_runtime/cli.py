@@ -1,39 +1,51 @@
 from __future__ import annotations
 
 import argparse
+import json
+import math
 import sys
+import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from apex_runtime.algorithms.fft import multiply_integer_polynomials
 from apex_runtime.algorithms.flow import DinicMaxFlow
 from apex_runtime.algorithms.geometry import Point2D, compute_convex_hull
+from apex_runtime.algorithms.linalg import lu_solve
+from apex_runtime.algorithms.roots import brentq
 from apex_runtime.algorithms.sat import DPLLSolver
 from apex_runtime.algorithms.simplex import SimplexSolver
+from apex_runtime.chemistry.nasa7 import adiabatic_flame_temperature
 from apex_runtime.chemistry.stoichiometry import balance_reaction
 from apex_runtime.habits.engine import ApexHabitEngine
 from apex_runtime.memory.episodic import EpisodicJournal
 from apex_runtime.memory.semantic import SemanticKnowledgeGraph
 from apex_runtime.memory.store import BiTemporalMemoryStore
+from apex_runtime.physics.elements import EARTH_MU_KM3_S2, rv2coe
+from apex_runtime.physics.ode import solve_ivp_rk45
 from apex_runtime.physics.orbital import NBodySystem, OrbitalBody
 from apex_runtime.physics.wave import WaveSolver1D
 from apex_runtime.server.app import run_apex_server
+
+VERSION = "1.0.0"
 
 
 def cmd_status() -> int:
     print("=" * 70)
     print("APEX RUNTIME STATE — MASTER COCKPIT")
     print("=" * 70)
-    print("Version:        1.0.0")
+    print(f"Version:        {VERSION}")
     print("Epistemic Tier: E0 (Executed & Machine-Verified)")
     print("Modules:")
     print(
-        "  [OK] Real Algorithms : Cooley-Tukey FFT, Primal Simplex, Dinic Flow, Graham/Andrew Hull, DPLL SAT"
+        "  [OK] Real Algorithms : FFT, Simplex, Dinic Flow, Hull, DPLL SAT, Brentq, LU/QR/Cholesky"
     )
     print(
-        "  [OK] Real Physics    : Forest-Ruth Symplectic, N-Body Celestial, 6-DOF Rigid, Wave FDTD"
+        "  [OK] Real Physics    : Forest-Ruth Symplectic, RK45 ODE, Keplerian Elements, 6-DOF, Wave FDTD"
     )
     print(
-        "  [OK] Real Chemistry  : Periodic Table, Rational Gaussian Stoichiometry, Arrhenius Kinetics"
+        "  [OK] Real Chemistry  : Ionic Redox Stoichiometry, NASA-7 GRI-Mech 3.0, Arrhenius Kinetics"
     )
     print(
         "  [OK] Perfect Memory  : Bi-Temporal SQLite WAL, SHA-256 Tamper-Evident Chaining"
@@ -52,16 +64,15 @@ def cmd_algo(algo_name: str) -> int:
         res = multiply_integer_polynomials(p1, p2)
         print(f"FFT Polynomial Convolution: {p1} * {p2} = {res}")
         return 0
-    elif algo_name == "simplex":
+    if algo_name == "simplex":
         solver = SimplexSolver()
-        c = [3.0, 2.0]
-        a = [[1.0, 2.0], [1.0, 1.0], [2.0, 1.0]]
-        b = [6.0, 4.0, 5.0]
-        sol = solver.solve(c, a, b)
+        sol = solver.solve(
+            [3.0, 2.0], [[1.0, 2.0], [1.0, 1.0], [2.0, 1.0]], [6.0, 4.0, 5.0]
+        )
         print(f"Simplex LP Optimal Value: {sol.objective_value:.6f}")
         print(f"Decision Vector:          {sol.solution}")
         return 0
-    elif algo_name == "hull":
+    if algo_name == "hull":
         pts = [
             Point2D(0, 0),
             Point2D(4, 0),
@@ -72,7 +83,7 @@ def cmd_algo(algo_name: str) -> int:
         hull = compute_convex_hull(pts)
         print(f"Convex Hull Vertices ({len(hull)} pts): {[(p.x, p.y) for p in hull]}")
         return 0
-    elif algo_name == "flow":
+    if algo_name == "flow":
         dinic = DinicMaxFlow(4)
         dinic.add_edge(0, 1, 10)
         dinic.add_edge(0, 2, 5)
@@ -81,16 +92,23 @@ def cmd_algo(algo_name: str) -> int:
         res_flow = dinic.compute_max_flow(0, 3)
         print(f"Max Flow Value: {res_flow.max_flow_value:.2f}")
         return 0
-    elif algo_name == "sat":
+    if algo_name == "sat":
         sat_solver = DPLLSolver()
         sat_res = sat_solver.solve([[1, 2], [-1, 3], [-2, 3]])
         print(
             f"DPLL SAT Result: Satisfiable={sat_res.satisfiable}, Model={sat_res.assignment}"
         )
         return 0
-    else:
-        print(f"Unknown algorithm: {algo_name}")
-        return 1
+    if algo_name == "linalg":
+        x = lu_solve(
+            [[2.0, 1.0, -1.0], [-3.0, -1.0, 2.0], [-2.0, 1.0, 2.0]], [8.0, -11.0, -3.0]
+        )
+        root = brentq(lambda v: math.cos(v) - v, 0.0, 1.0)
+        print(f"LU Partial-Pivot Solution: {[round(v, 9) for v in x]}")
+        print(f"Brentq Dottie Number:      {root.root:.12f} ({root.iterations} iters)")
+        return 0
+    print(f"Unknown algorithm: {algo_name}")
+    return 1
 
 
 def cmd_physics(phys_type: str) -> int:
@@ -110,7 +128,7 @@ def cmd_physics(phys_type: str) -> int:
             f"Invariants Conserved:           {'YES (E0)' if drift < 1e-6 else 'DRIFT_DETECTED'}"
         )
         return 0
-    elif phys_type == "wave":
+    if phys_type == "wave":
         solver = WaveSolver1D(length=10.0, num_points=101, wave_speed=1.0, dt=0.05)
         solver.initialize_gaussian(center=5.0, width=0.8)
         sim = solver.simulate(steps=100)
@@ -118,9 +136,18 @@ def cmd_physics(phys_type: str) -> int:
         print(f"Initial Energy:          {sim.energy_history[0]:.6f}")
         print(f"Final Energy:            {sim.energy_history[-1]:.6f}")
         return 0
-    else:
-        print(f"Unknown physics module: {phys_type}")
-        return 1
+    if phys_type == "elements":
+        coe = rv2coe(
+            EARTH_MU_KM3_S2,
+            (-6045.0, -3490.0, 2500.0),
+            (-3.457, 6.618, 2.533),
+        )
+        print(
+            f"Curtis Ex 4.3 p={coe.p:.4f} km, ecc={coe.ecc:.6f}, inc={math.degrees(coe.inc):.4f} deg"
+        )
+        return 0
+    print(f"Unknown physics module: {phys_type}")
+    return 1
 
 
 def cmd_chem(equation: str) -> int:
@@ -129,8 +156,9 @@ def cmd_chem(equation: str) -> int:
         print(f"Raw Input:         {res.raw_equation}")
         print(f"Balanced Reaction: {res.format_equation()}")
         print(f"Mass Delta:        {res.mass_conservation_delta:.9f} amu")
+        print(f"Charge Delta:      {res.charge_conservation_delta}")
         print(
-            f"Mass Conserved:    {'YES (E0)' if res.mass_conservation_delta < 1e-9 else 'NO'}"
+            f"Conserved:         {'YES (E0)' if res.mass_conservation_delta < 1e-9 and res.charge_conservation_delta == 0 else 'NO'}"
         )
         return 0
     except (ValueError, KeyError) as err:
@@ -175,6 +203,44 @@ def cmd_habits(target_path: str) -> int:
     return 0 if verdict.passed else 1
 
 
+def cmd_bench(as_json: bool = False) -> int:
+    t0 = time.perf_counter()
+    coe = rv2coe(EARTH_MU_KM3_S2, (-6045.0, -3490.0, 2500.0), (-3.457, 6.618, 2.533))
+    t_ad = adiabatic_flame_temperature(
+        {"CH4": 1.0, "O2": 2.0, "N2": 7.52},
+        {"CO2": 1.0, "H2O": 2.0, "N2": 7.52},
+        initial_temp_k=298.15,
+    )
+    rk_sol = solve_ivp_rk45(
+        lambda _t, y: [y[1], -y[0]],
+        (0.0, 2.0 * math.pi),
+        [1.0, 0.0],
+        rtol=1e-9,
+        atol=1e-11,
+    )
+    redox = balance_reaction("MnO4- + Fe^2+ + H+ -> Mn^2+ + Fe^3+ + H2O")
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+    report: dict[str, Any] = {
+        "version": VERSION,
+        "elapsed_ms": round(elapsed_ms, 3),
+        "benchmarks": {
+            "curtis_ex_4_3_ecc": round(coe.ecc, 8),
+            "ch4_air_adiabatic_flame_k": round(t_ad, 3),
+            "rk45_oscillator_err": abs(rk_sol.y[-1][0] - 1.0),
+            "redox_balanced": redox.format_equation(),
+            "redox_charge_delta": redox.charge_conservation_delta,
+        },
+    }
+    if as_json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(f"APEX Scientific Benchmark ({elapsed_ms:.2f} ms):")
+        for key, val in report["benchmarks"].items():
+            print(f"  {key}: {val}")
+    return 0
+
+
 def cmd_serve(port: int = 8088) -> int:
     server = run_apex_server(port=port)
     print(f"APEX RUNTIME Cockpit live at http://127.0.0.1:{port}/")
@@ -186,66 +252,61 @@ def cmd_serve(port: int = 8088) -> int:
     return 0
 
 
-def main() -> None:
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="APEX RUNTIME STATE — Sovereign Mastercraft CLI"
+        description="APEX RUNTIME STATE — Deterministic Scientific & Systems CLI"
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers.add_parser("status", help="Display runtime readiness")
 
-    subparsers.add_parser(
-        "status", help="Display overall runtime state and module readiness"
+    algo_p = subparsers.add_parser("algo", help="Run numerical and graph algorithms")
+    algo_p.add_argument(
+        "name", choices=["fft", "simplex", "hull", "flow", "sat", "linalg"]
     )
 
-    algo_p = subparsers.add_parser(
-        "algo", help="Run computational algorithms demonstrations"
-    )
-    algo_p.add_argument("name", choices=["fft", "simplex", "hull", "flow", "sat"])
-
-    phys_p = subparsers.add_parser(
-        "physics", help="Run physical simulations with invariant checks"
-    )
-    phys_p.add_argument("type", choices=["orbit", "wave"])
+    phys_p = subparsers.add_parser("physics", help="Run physical simulations")
+    phys_p.add_argument("type", choices=["orbit", "wave", "elements"])
 
     chem_p = subparsers.add_parser(
-        "chem", help="Balance chemical equations and verify mass conservation"
+        "chem", help="Balance chemical or ionic redox equations"
     )
     chem_p.add_argument(
-        "equation",
-        help="Chemical equation string (e.g. 'Fe + H2SO4 -> Fe2(SO4)3 + H2')",
+        "equation", help="Chemical equation (e.g. 'Fe + H2SO4 -> Fe2(SO4)3 + H2')"
     )
 
-    subparsers.add_parser(
-        "memory", help="Audit bi-temporal memory and verify cryptographic event chain"
-    )
+    subparsers.add_parser("memory", help="Audit bi-temporal memory and SHA-256 chain")
 
-    habit_p = subparsers.add_parser(
-        "habits", help="Run AST pre-commit invariant gate on a file"
-    )
+    habit_p = subparsers.add_parser("habits", help="Run AST invariant gate on a file")
     habit_p.add_argument("path", help="Path to Python file")
 
-    serve_p = subparsers.add_parser(
-        "serve", help="Launch live full-stack dashboard HTTP server"
+    bench_p = subparsers.add_parser(
+        "bench", help="Run reproducible scientific benchmark suite"
     )
+    bench_p.add_argument(
+        "--json", action="store_true", help="Emit machine-readable JSON"
+    )
+
+    serve_p = subparsers.add_parser("serve", help="Launch hardened HTTP compute server")
     serve_p.add_argument(
-        "--port", type=int, default=8088, help="Port to listen on (default: 8088)"
+        "--port", type=int, default=8088, help="TCP port (default: 8088)"
     )
+    return parser
 
-    args = parser.parse_args()
 
-    if args.command == "status":
-        sys.exit(cmd_status())
-    elif args.command == "algo":
-        sys.exit(cmd_algo(args.name))
-    elif args.command == "physics":
-        sys.exit(cmd_physics(args.type))
-    elif args.command == "chem":
-        sys.exit(cmd_chem(args.equation))
-    elif args.command == "memory":
-        sys.exit(cmd_memory())
-    elif args.command == "habits":
-        sys.exit(cmd_habits(args.path))
-    elif args.command == "serve":
-        sys.exit(cmd_serve(args.port))
+def main(argv: list[str] | None = None) -> None:
+    args = _build_parser().parse_args(argv)
+    dispatch: dict[str, Callable[[], int]] = {
+        "status": cmd_status,
+        "algo": lambda: cmd_algo(args.name),
+        "physics": lambda: cmd_physics(args.type),
+        "chem": lambda: cmd_chem(args.equation),
+        "memory": cmd_memory,
+        "habits": lambda: cmd_habits(args.path),
+        "bench": lambda: cmd_bench(as_json=args.json),
+        "serve": lambda: cmd_serve(args.port),
+    }
+    sys.exit(dispatch[args.command]())
 
 
 if __name__ == "__main__":

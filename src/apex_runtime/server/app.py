@@ -1,19 +1,53 @@
 from __future__ import annotations
 
 import json
+import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 from apex_runtime.algorithms.geometry import Point2D, compute_convex_hull
+from apex_runtime.algorithms.linalg import lu_solve
+from apex_runtime.chemistry.nasa7 import (
+    adiabatic_flame_temperature,
+    reaction_thermo_nasa7,
+)
 from apex_runtime.chemistry.stoichiometry import balance_reaction
 from apex_runtime.habits.ledger import HabitLedger
 from apex_runtime.memory.store import BiTemporalMemoryStore
+from apex_runtime.physics.elements import rv2coe
 from apex_runtime.physics.orbital import NBodySystem, OrbitalBody
 from apex_runtime.physics.wave import WaveSolver1D
 
 STATIC_DIR = Path(__file__).parent / "static"
+DEFAULT_MAX_BODY_BYTES = 1048576
+
+
+def _allowed_cors_origins() -> set[str]:
+    raw = os.environ.get("APEX_CORS_ORIGINS", "")
+    return {item.strip() for item in raw.split(",") if item.strip()}
+
+
+def _max_body_bytes() -> int:
+    raw = os.environ.get("APEX_MAX_BODY_BYTES", str(DEFAULT_MAX_BODY_BYTES))
+    try:
+        parsed = int(raw)
+        return parsed if parsed > 0 else DEFAULT_MAX_BODY_BYTES
+    except ValueError:
+        return DEFAULT_MAX_BODY_BYTES
+
+
+def _as_float_vec3(raw: Any, field: str) -> tuple[float, float, float]:
+    if not isinstance(raw, list) or len(raw) != 3:
+        raise ValueError(f"Field '{field}' must be a 3-element numeric list")
+    return (float(raw[0]), float(raw[1]), float(raw[2]))
+
+
+def _as_species_map(raw: Any, field: str) -> dict[str, float]:
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError(f"Field '{field}' must be a non-empty species-to-moles object")
+    return {str(k): float(v) for k, v in raw.items()}
 
 
 class ApexServerHandler(BaseHTTPRequestHandler):
@@ -23,81 +57,193 @@ class ApexServerHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         pass
 
+    def _send_security_headers(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; frame-ancestors 'none'; object-src 'none'",
+        )
+        self.send_header(
+            "Permissions-Policy",
+            "geolocation=(), camera=(), microphone=()",
+        )
+        origin = self.headers.get("Origin")
+        if origin and origin in _allowed_cors_origins():
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+
     def _send_json(self, status_code: int, data: dict[str, Any]) -> None:
         payload = json.dumps(data, indent=2).encode("utf-8")
         self.send_response(status_code)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self._send_security_headers()
         self.end_headers()
         self.wfile.write(payload)
 
     def _serve_file(self, file_path: Path, content_type: str) -> None:
         if not file_path.is_file():
-            self.send_error(404, f"File Not Found: {file_path.name}")
+            self._send_json(404, {"error": f"File Not Found: {file_path.name}"})
             return
         content = file_path.read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
+        self._send_security_headers()
         self.end_headers()
         self.wfile.write(content)
 
-    def do_GET(self) -> None:
-        parsed = urlparse(self.path)
-        path = parsed.path
-
-        if path in ("/", "/index.html"):
-            self._serve_file(STATIC_DIR / "index.html", "text/html; charset=utf-8")
-        elif path == "/static/app.js":
-            self._serve_file(
-                STATIC_DIR / "app.js", "application/javascript; charset=utf-8"
+    def _read_json_body(self) -> tuple[int, dict[str, Any] | None]:
+        raw_len = self.headers.get("Content-Length", "0")
+        try:
+            content_length = int(raw_len)
+        except ValueError:
+            self._send_json(400, {"error": "Invalid Content-Length header"})
+            return 400, None
+        if content_length < 0:
+            self._send_json(400, {"error": "Negative Content-Length header"})
+            return 400, None
+        if content_length > _max_body_bytes():
+            self._send_json(
+                413, {"error": "Request payload exceeds maximum allowed size"}
             )
-        elif path == "/static/style.css":
-            self._serve_file(STATIC_DIR / "style.css", "text/css; charset=utf-8")
-        elif path == "/api/status":
-            self._handle_api_status()
-        elif path == "/api/physics/orbital":
-            self._handle_api_orbital()
-        elif path == "/api/physics/wave":
-            self._handle_api_wave()
-        elif path == "/api/algorithms/hull":
-            self._handle_api_hull()
-        elif path == "/api/memory/events":
-            self._handle_api_memory_events()
-        elif path == "/api/habits/compliance":
-            self._handle_api_habits()
+            return 413, None
+        raw_body = self.rfile.read(content_length).decode("utf-8")
+        try:
+            payload = json.loads(raw_body)
+        except json.JSONDecodeError as err:
+            self._send_json(400, {"error": f"Malformed JSON: {err}"})
+            return 400, None
+        if not isinstance(payload, dict):
+            self._send_json(400, {"error": "JSON body must be an object"})
+            return 400, None
+        return 200, payload
+
+    def do_GET(self) -> None:
+        path = urlparse(self.path).path
+        static_routes = {
+            "/": ("index.html", "text/html; charset=utf-8"),
+            "/index.html": ("index.html", "text/html; charset=utf-8"),
+            "/static/app.js": ("app.js", "application/javascript; charset=utf-8"),
+            "/static/style.css": ("style.css", "text/css; charset=utf-8"),
+        }
+        if path in static_routes:
+            name, mime = static_routes[path]
+            self._serve_file(STATIC_DIR / name, mime)
+            return
+
+        get_routes = {
+            "/healthz": self._handle_healthz,
+            "/api/status": self._handle_api_status,
+            "/api/physics/orbital": self._handle_api_orbital,
+            "/api/physics/wave": self._handle_api_wave,
+            "/api/algorithms/hull": self._handle_api_hull,
+            "/api/memory/events": self._handle_api_memory_events,
+            "/api/habits/compliance": self._handle_api_habits,
+        }
+        handler = get_routes.get(path)
+        if handler is not None:
+            handler()
         else:
             self._send_json(404, {"error": f"Endpoint not found: {path}"})
 
     def do_POST(self) -> None:
-        parsed = urlparse(self.path)
-        path = parsed.path
-
-        if path == "/api/chemistry/balance":
-            content_length = int(self.headers.get("Content-Length", 0))
-            raw_body = self.rfile.read(content_length).decode("utf-8")
-            try:
-                payload = json.loads(raw_body)
-                equation = payload.get("equation", "")
-                result = balance_reaction(equation)
-                self._send_json(
-                    200,
-                    {
-                        "raw_equation": equation,
-                        "balanced_equation": result.format_equation(),
-                        "reactants": result.reactants,
-                        "products": result.products,
-                        "reactant_coefficients": result.reactant_coefficients,
-                        "product_coefficients": result.product_coefficients,
-                        "mass_delta": result.mass_conservation_delta,
-                        "conserved": result.mass_conservation_delta < 1e-9,
-                    },
-                )
-            except (ValueError, KeyError, json.JSONDecodeError) as err:
-                self._send_json(400, {"error": str(err)})
-        else:
+        path = urlparse(self.path).path
+        post_routes = {
+            "/api/chemistry/balance": self._handle_post_chemistry_balance,
+            "/api/chemistry/flame": self._handle_post_chemistry_flame,
+            "/api/physics/elements": self._handle_post_physics_elements,
+            "/api/algorithms/linear-solve": self._handle_post_linear_solve,
+        }
+        handler = post_routes.get(path)
+        if handler is None:
             self._send_json(404, {"error": f"Endpoint not found: {path}"})
+            return
+        status, payload = self._read_json_body()
+        if status != 200 or payload is None:
+            return
+        try:
+            handler(payload)
+        except (ValueError, KeyError, TypeError) as err:
+            self._send_json(400, {"error": str(err)})
+
+    def _handle_healthz(self) -> None:
+        store = self.store or BiTemporalMemoryStore()
+        self._send_json(
+            200,
+            {
+                "status": "ok",
+                "version": "1.0.0",
+                "db_chain_valid": store.verify_event_chain(),
+            },
+        )
+
+    def _handle_post_chemistry_balance(self, payload: dict[str, Any]) -> None:
+        equation = str(payload.get("equation", ""))
+        reject_under = bool(payload.get("reject_underdetermined", False))
+        result = balance_reaction(equation, reject_underdetermined=reject_under)
+        self._send_json(
+            200,
+            {
+                "raw_equation": equation,
+                "balanced_equation": result.format_equation(),
+                "reactants": result.reactants,
+                "products": result.products,
+                "reactant_coefficients": result.reactant_coefficients,
+                "product_coefficients": result.product_coefficients,
+                "mass_delta": result.mass_conservation_delta,
+                "charge_delta": result.charge_conservation_delta,
+                "conserved": result.mass_conservation_delta < 1e-9
+                and result.charge_conservation_delta == 0,
+            },
+        )
+
+    def _handle_post_chemistry_flame(self, payload: dict[str, Any]) -> None:
+        reactants = _as_species_map(payload.get("reactants"), "reactants")
+        products = _as_species_map(payload.get("products"), "products")
+        initial_temp = float(payload.get("initial_temp_k", 298.15))
+        t_ad = adiabatic_flame_temperature(
+            reactants, products, initial_temp_k=initial_temp
+        )
+        rxn = reaction_thermo_nasa7(reactants, products, initial_temp)
+        self._send_json(
+            200,
+            {
+                "initial_temp_k": initial_temp,
+                "adiabatic_flame_temp_k": t_ad,
+                "delta_h_j_mol": rxn.delta_h_j_mol,
+                "delta_g_j_mol": rxn.delta_g_j_mol,
+                "equilibrium_constant_kp": rxn.equilibrium_constant_kp,
+            },
+        )
+
+    def _handle_post_physics_elements(self, payload: dict[str, Any]) -> None:
+        mu = float(payload["mu"])
+        r_vec = _as_float_vec3(payload.get("r"), "r")
+        v_vec = _as_float_vec3(payload.get("v"), "v")
+        coe = rv2coe(mu, r_vec, v_vec)
+        self._send_json(
+            200,
+            {
+                "p": coe.p,
+                "semi_major_axis": coe.semi_major_axis,
+                "ecc": coe.ecc,
+                "inc_rad": coe.inc,
+                "raan_rad": coe.raan,
+                "argp_rad": coe.argp,
+                "nu_rad": coe.nu,
+            },
+        )
+
+    def _handle_post_linear_solve(self, payload: dict[str, Any]) -> None:
+        matrix = payload.get("matrix")
+        rhs = payload.get("rhs")
+        if not isinstance(matrix, list) or not isinstance(rhs, list):
+            raise ValueError("Fields 'matrix' and 'rhs' must be lists")
+        sol = lu_solve(matrix, rhs)
+        self._send_json(200, {"solution": sol})
 
     def _handle_api_status(self) -> None:
         self._send_json(
@@ -107,9 +253,9 @@ class ApexServerHandler(BaseHTTPRequestHandler):
                 "version": "1.0.0",
                 "tier": "E0",
                 "modules": {
-                    "algorithms": "ONLINE (FFT, Simplex, Dinic Flow, Hull, DPLL SAT)",
-                    "physics": "ONLINE (Symplectic N-body, 6-DOF Rigid, Wave FDTD)",
-                    "chemistry": "ONLINE (Formula Parser, Gaussian Stoichiometry, Kinetics)",
+                    "algorithms": "ONLINE (FFT, Simplex, Dinic, Hull, SAT, Brentq, LU/QR/Cholesky)",
+                    "physics": "ONLINE (Symplectic N-body, RK45 ODE, Keplerian Elements, 6-DOF, Wave FDTD)",
+                    "chemistry": "ONLINE (Ionic Redox Stoichiometry, NASA-7 GRI-Mech 3.0, Kinetics)",
                     "memory": "ONLINE (Bi-Temporal SQLite WAL, SHA-256 Hash Chain)",
                     "habits": "ONLINE (AST Pre-Commit Gate, Anti-Drift Reflex)",
                 },
@@ -231,9 +377,10 @@ class ApexServerHandler(BaseHTTPRequestHandler):
 
 
 def run_apex_server(
-    port: int = 8088, store: BiTemporalMemoryStore | None = None
+    port: int = 8088,
+    store: BiTemporalMemoryStore | None = None,
+    host: str = "127.0.0.1",
 ) -> HTTPServer:
     ApexServerHandler.store = store or BiTemporalMemoryStore()
     ApexServerHandler.habit_ledger = HabitLedger()
-    server = HTTPServer(("127.0.0.1", port), ApexServerHandler)
-    return server
+    return HTTPServer((host, port), ApexServerHandler)
