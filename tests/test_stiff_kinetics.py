@@ -98,3 +98,31 @@ def test_stiff_kinetics_rejects_invalid_inputs() -> None:
         solve_stiff_rosenbrock23(lambda _t, y: y, (0.0, 1.0), [float("nan")])
     with pytest.raises(ValueError):
         solve_stiff_rosenbrock23(lambda _t, y: y, (0.0, 1.0), [1.0], rtol=0.0)
+    with pytest.raises(ValueError):
+        solve_stiff_rosenbrock23(lambda _t, y: y, (False, True), [1.0])
+    with pytest.raises(ValueError):
+        solve_stiff_rosenbrock23(lambda _t, y: y, (0.0, 1.0), [True])
+    with pytest.raises(ValueError):
+        solve_stiff_rosenbrock23(
+            lambda _t, y: y,
+            (0.0, 1.0),
+            [1.0],
+            jacobian=lambda _t, _y: [[1.0, 2.0]],
+        )
+
+
+def test_stiff_kinetics_exact_single_step_termination() -> None:
+    from apex_runtime.chemistry.stiff_kinetics import solve_stiff_rosenbrock23
+
+    sol = solve_stiff_rosenbrock23(
+        lambda _t, _y: [1.0],
+        (0.0, 1.0),
+        [1.0],
+        rtol=1.0,
+        atol=1.0,
+        max_steps=1,
+    )
+    assert sol.success is True
+    assert sol.message == "converged"
+    assert sol.t[-1] == pytest.approx(1.0, abs=1e-12)
+    assert sol.y[-1][0] == pytest.approx(2.0, abs=1e-12)

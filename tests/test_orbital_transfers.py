@@ -119,4 +119,36 @@ def test_transfers_reject_invalid_inputs() -> None:
             EARTH_MU_KM3_S2, (7000.0, 0.0, 0.0), (-7000.0, 0.0, 0.0), 1000.0
         )
     with pytest.raises(ValueError):
+        lambert_vallado(EARTH_MU_KM3_S2, (7000.0, 0.0, 0.0), (7000.0, 0.0, 0.0), 1000.0)
+    with pytest.raises(ValueError):
+        lambert_vallado(
+            EARTH_MU_KM3_S2, (True, 10000.0, 0.0), (0.0, 7000.0, 0.0), 1000.0
+        )
+    with pytest.raises(ValueError):
+        j2_secular_rates(EARTH_MU_KM3_S2, 7000.0, False, 0.5)
+
+
+def test_lambert_retrograde_hyperbolic_short_tof_converges() -> None:
+    from apex_runtime.physics.transfers import lambert_vallado
+
+    r1 = (5000.0, 10000.0, 2100.0)
+    r2 = (-14600.0, 2500.0, 7000.0)
+    for tof in (50.0, 200.0, 500.0, 1000.0):
+        sol = lambert_vallado(EARTH_MU_KM3_S2, r1, r2, tof, prograde=False)
+        coe1 = rv2coe(EARTH_MU_KM3_S2, r1, sol.v1)
+        coe2 = rv2coe(EARTH_MU_KM3_S2, r2, sol.v2)
+        assert coe1.semi_major_axis == pytest.approx(coe2.semi_major_axis, rel=1e-7)
+        assert coe1.ecc == pytest.approx(coe2.ecc, rel=1e-7)
+
+    sol_small = lambert_vallado(
+        EARTH_MU_KM3_S2,
+        (7000.0, 0.0, 0.0),
+        (6999.0, 100.0, 0.0),
+        3600.0,
+        prograde=False,
+    )
+    c1 = rv2coe(EARTH_MU_KM3_S2, (7000.0, 0.0, 0.0), sol_small.v1)
+    c2 = rv2coe(EARTH_MU_KM3_S2, (6999.0, 100.0, 0.0), sol_small.v2)
+    assert c1.semi_major_axis == pytest.approx(c2.semi_major_axis, rel=1e-6)
+    with pytest.raises(ValueError):
         lambert_vallado(EARTH_MU_KM3_S2, (7000.0, 0.0, 0.0), (0.0, 7000.0, 0.0), -10.0)

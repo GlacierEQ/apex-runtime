@@ -48,19 +48,31 @@ class LambertSolution:
     iterations: int
 
 
-def _require_positive(name: str, value: float) -> float:
-    if isinstance(value, bool) or not math.isfinite(value) or value <= 0.0:
-        raise ValueError(f"{name} must be finite and positive")
+def _require_finite(name: str, value: float) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+    ):
+        raise ValueError(f"{name} must be a finite real number")
     return float(value)
+
+
+def _require_positive(name: str, value: float) -> float:
+    val = _require_finite(name, value)
+    if val <= 0.0:
+        raise ValueError(f"{name} must be finite and positive")
+    return val
 
 
 def _require_vec3(name: str, vec: Vec3) -> Vec3:
     if len(vec) != 3:
         raise ValueError(f"{name} must have length 3")
-    out = (float(vec[0]), float(vec[1]), float(vec[2]))
-    if not all(math.isfinite(x) for x in out):
-        raise ValueError(f"{name} entries must be finite")
-    return out
+    return (
+        _require_finite(f"{name}[0]", vec[0]),
+        _require_finite(f"{name}[1]", vec[1]),
+        _require_finite(f"{name}[2]", vec[2]),
+    )
 
 
 def _norm3(v: Vec3) -> float:
@@ -73,28 +85,26 @@ def _dot3(a: Vec3, b: Vec3) -> float:
 
 def stumpff_c2(psi: float) -> float:
     """Stumpff function c2(psi) for universal-variable two-body mechanics."""
-    if not math.isfinite(psi):
-        raise ValueError("psi must be finite")
-    if psi > 1e-6:
-        s = math.sqrt(psi)
-        return (1.0 - math.cos(s)) / psi
-    if psi < -1e-6:
-        s = math.sqrt(-psi)
-        return (math.cosh(s) - 1.0) / (-psi)
-    return 0.5 - psi / 24.0 + (psi * psi) / 720.0 - (psi * psi * psi) / 40320.0
+    val = _require_finite("psi", psi)
+    if val > 1e-6:
+        s = math.sqrt(val)
+        return (1.0 - math.cos(s)) / val
+    if val < -1e-6:
+        s = math.sqrt(-val)
+        return (math.cosh(s) - 1.0) / (-val)
+    return 0.5 - val / 24.0 + (val * val) / 720.0 - (val * val * val) / 40320.0
 
 
 def stumpff_c3(psi: float) -> float:
     """Stumpff function c3(psi) for universal-variable two-body mechanics."""
-    if not math.isfinite(psi):
-        raise ValueError("psi must be finite")
-    if psi > 1e-6:
-        s = math.sqrt(psi)
+    val = _require_finite("psi", psi)
+    if val > 1e-6:
+        s = math.sqrt(val)
         return (s - math.sin(s)) / (s * s * s)
-    if psi < -1e-6:
-        s = math.sqrt(-psi)
+    if val < -1e-6:
+        s = math.sqrt(-val)
         return (math.sinh(s) - s) / (s * s * s)
-    return 1.0 / 6.0 - psi / 120.0 + (psi * psi) / 5040.0 - (psi * psi * psi) / 362880.0
+    return 1.0 / 6.0 - val / 120.0 + (val * val) / 5040.0 - (val * val * val) / 362880.0
 
 
 def hohmann_transfer(mu: float, r1: float, r2: float) -> HohmannTransferResult:
@@ -175,19 +185,20 @@ def j2_secular_rates(
     mu_v = _require_positive("mu", mu)
     a_v = _require_positive("semi_major_axis", semi_major_axis)
     r_v = _require_positive("body_radius", body_radius)
-    if not math.isfinite(eccentricity) or not 0.0 <= eccentricity < 1.0:
+    ecc_v = _require_finite("eccentricity", eccentricity)
+    inc_v = _require_finite("inclination", inclination)
+    j2_v = _require_finite("j2", j2)
+    if not 0.0 <= ecc_v < 1.0:
         raise ValueError("eccentricity must satisfy 0 <= e < 1")
-    if not math.isfinite(inclination) or not math.isfinite(j2):
-        raise ValueError("inclination and j2 must be finite")
 
-    one_minus_e2 = 1.0 - eccentricity * eccentricity
+    one_minus_e2 = 1.0 - ecc_v * ecc_v
     p = a_v * one_minus_e2
     n = math.sqrt(mu_v / (a_v**3))
-    factor = 0.75 * j2 * ((r_v / p) ** 2) * n
+    factor = 0.75 * j2_v * ((r_v / p) ** 2) * n
 
-    sin_i = math.sin(inclination)
+    sin_i = math.sin(inc_v)
     sin2_i = sin_i * sin_i
-    raan_dot = -2.0 * factor * math.cos(inclination)
+    raan_dot = -2.0 * factor * math.cos(inc_v)
     argp_dot = factor * (4.0 - 5.0 * sin2_i)
     m0_dot = factor * math.sqrt(one_minus_e2) * (2.0 - 3.0 * sin2_i)
     return J2SecularRates(
@@ -205,19 +216,56 @@ def _lambert_direction_sign(r1: Vec3, r2: Vec3, prograde: bool) -> float:
     return 1.0 if cross_z < 0.0 else -1.0
 
 
+def _lambert_y_and_tof(
+    r_sum: float,
+    a_param: float,
+    sqrt_mu: float,
+    psi: float,
+) -> tuple[float, float]:
+    c2 = stumpff_c2(psi)
+    c3 = stumpff_c3(psi)
+    y = r_sum + a_param * (psi * c3 - 1.0) / math.sqrt(c2)
+    if y <= 0.0:
+        return y, -1.0
+    xi = math.sqrt(y / c2)
+    tof_est = (xi * xi * xi * c3 + a_param * math.sqrt(y)) / sqrt_mu
+    return y, tof_est
+
+
+def _initial_lambert_bracket(
+    r_sum: float,
+    a_param: float,
+    sqrt_mu: float,
+    tof_target: float,
+) -> tuple[float, float]:
+    psi_low = -4.0 * math.pi * math.pi
+    psi_up = 4.0 * math.pi * math.pi
+    for _ in range(12):
+        y_low, tof_low = _lambert_y_and_tof(r_sum, a_param, sqrt_mu, psi_low)
+        if y_low <= 0.0 or tof_low <= tof_target:
+            break
+        if psi_low <= -2000.0:
+            break
+        psi_low *= 2.0
+    return psi_low, psi_up
+
+
 def _ensure_positive_y(
     r_sum: float,
     a_param: float,
     psi: float,
     psi_low: float,
     psi_up: float,
-) -> tuple[float, float, float]:
+) -> tuple[float, float, float, float]:
     c2 = stumpff_c2(psi)
     c3 = stumpff_c3(psi)
     y = r_sum + a_param * (psi * c3 - 1.0) / math.sqrt(c2)
     guard = 0
-    while a_param > 0.0 and y < 0.0 and guard < 60:
-        psi_low = psi
+    while y <= 0.0 and guard < 60:
+        if a_param > 0.0:
+            psi_low = psi
+        else:
+            psi_up = psi
         psi = 0.5 * (psi_low + psi_up)
         c2 = stumpff_c2(psi)
         c3 = stumpff_c3(psi)
@@ -225,7 +273,7 @@ def _ensure_positive_y(
         guard += 1
     if y <= 0.0:
         raise ValueError("lambert solver could not find positive y(psi)")
-    return psi, psi_low, y
+    return psi, psi_low, psi_up, y
 
 
 def lambert_vallado(
@@ -244,8 +292,8 @@ def lambert_vallado(
     mu_v = _require_positive("mu", mu)
     tof_v = _require_positive("tof", tof)
     rtol_v = _require_positive("rtol", rtol)
-    if max_iter <= 0:
-        raise ValueError("max_iter must be positive")
+    if isinstance(max_iter, bool) or not isinstance(max_iter, int) or max_iter <= 0:
+        raise ValueError("max_iter must be a positive integer")
     r1_v = _require_vec3("r1", r1)
     r2_v = _require_vec3("r2", r2)
 
@@ -255,28 +303,27 @@ def lambert_vallado(
         raise ValueError("position vectors must be non-zero")
 
     cos_dnu = max(-1.0, min(1.0, _dot3(r1_v, r2_v) / (norm_r1 * norm_r2)))
-    if 1.0 + cos_dnu <= 1e-12:
-        raise ValueError("collinear 180-degree transfer plane is undefined")
+    if 1.0 + cos_dnu <= 1e-12 or 1.0 - cos_dnu <= 1e-12:
+        raise ValueError("collinear 0-degree or 180-degree transfer plane is undefined")
 
     tm = _lambert_direction_sign(r1_v, r2_v, prograde)
     a_param = tm * math.sqrt(norm_r1 * norm_r2 * (1.0 + cos_dnu))
-    if abs(a_param) <= 1e-12:
-        raise ValueError("degenerate transfer geometry")
 
     r_sum = norm_r1 + norm_r2
-    psi = 0.0
-    psi_low = -4.0 * math.pi * math.pi
-    psi_up = 4.0 * math.pi * math.pi
     sqrt_mu = math.sqrt(mu_v)
+    psi_low, psi_up = _initial_lambert_bracket(r_sum, a_param, sqrt_mu, tof_v)
+    psi = 0.0
 
-    y = 0.0
     for iteration in range(1, max_iter + 1):
-        psi, psi_low, y = _ensure_positive_y(r_sum, a_param, psi, psi_low, psi_up)
-        c2 = stumpff_c2(psi)
-        c3 = stumpff_c3(psi)
-        xi = math.sqrt(y / c2)
-        tof_est = (xi * xi * xi * c3 + a_param * math.sqrt(y)) / sqrt_mu
-        if abs(tof_est - tof_v) / tof_v < rtol_v:
+        psi, psi_low, psi_up, y = _ensure_positive_y(
+            r_sum, a_param, psi, psi_low, psi_up
+        )
+        y, tof_est = _lambert_y_and_tof(r_sum, a_param, sqrt_mu, psi)
+        rel_err = abs(tof_est - tof_v) / tof_v
+        bracket_converged = (
+            psi_up - psi_low <= 1e-13 * max(1.0, abs(psi)) and rel_err < 1e-6
+        )
+        if rel_err < rtol_v or bracket_converged:
             f = 1.0 - y / norm_r1
             g = a_param * math.sqrt(y / mu_v)
             g_dot = 1.0 - y / norm_r2

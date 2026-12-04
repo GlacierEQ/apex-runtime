@@ -139,6 +139,26 @@ def _rosenbrock23_stage(
     return y_new, f2, err
 
 
+def _require_real(name: str, value: float) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+    ):
+        raise ValueError(f"{name} must be a finite real number")
+    return float(value)
+
+
+def _eval_jacobian(
+    jac_fn: JacFunc, t: float, y: list[float], n: int
+) -> list[list[float]]:
+    raw = jac_fn(t, list(y))
+    if len(raw) != n or any(len(row) != n for row in raw):
+        raise ValueError("jacobian must return an n x n matrix")
+    mat = [[_require_real("jacobian", entry) for entry in row] for row in raw]
+    return mat
+
+
 def _validate_stiff_inputs(
     t_span: tuple[float, float],
     y0: Sequence[float],
@@ -147,20 +167,27 @@ def _validate_stiff_inputs(
     max_step: float | None,
     max_steps: int,
 ) -> tuple[float, float, list[float], float]:
-    t0, t_end = float(t_span[0]), float(t_span[1])
-    if not math.isfinite(t0) or not math.isfinite(t_end) or t_end <= t0:
+    t0 = _require_real("t0", t_span[0])
+    t_end = _require_real("t_end", t_span[1])
+    if t_end <= t0:
         raise ValueError("t_span must satisfy finite t0 < t_end")
-    y = [float(v) for v in y0]
-    if not y or not all(math.isfinite(v) for v in y):
+    y = [_require_real("y0", v) for v in y0]
+    if not y:
         raise ValueError("y0 must be non-empty and finite")
-    if not math.isfinite(rtol) or rtol <= 0.0 or not math.isfinite(atol) or atol <= 0.0:
+    rtol_v = _require_real("rtol", rtol)
+    atol_v = _require_real("atol", atol)
+    if rtol_v <= 0.0 or atol_v <= 0.0:
         raise ValueError("rtol and atol must be positive and finite")
-    if max_steps <= 0:
-        raise ValueError("max_steps must be positive")
-    if max_step is not None and (not math.isfinite(max_step) or max_step <= 0.0):
-        raise ValueError("max_step must be positive and finite")
+    if isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps <= 0:
+        raise ValueError("max_steps must be a positive integer")
     span = t_end - t0
-    h_max = span if max_step is None else min(span, float(max_step))
+    if max_step is None:
+        h_max = span
+    else:
+        ms_v = _require_real("max_step", max_step)
+        if ms_v <= 0.0:
+            raise ValueError("max_step must be positive and finite")
+        h_max = min(span, ms_v)
     return t0, t_end, y, h_max
 
 
@@ -247,7 +274,7 @@ def solve_stiff_rosenbrock23(
             jac, evals = _finite_diff_jacobian(rhs, t, y, f0)
             nfev += evals
         else:
-            jac = jacobian(t, list(y))
+            jac = _eval_jacobian(jacobian, t, y, n)
         njev += 1
         ft = _time_derivative(rhs, t, t_end, y, f0)
         nfev += 1
@@ -269,6 +296,16 @@ def solve_stiff_rosenbrock23(
             )
         ts.append(t)
         ys.append(list(y))
+        if t >= t_end - 1e-12 * max(1.0, abs(t_end)):
+            return StiffODESolution(
+                t=ts,
+                y=ys,
+                nfev=nfev,
+                njev=njev,
+                nlu=nlu,
+                success=True,
+                message="converged",
+            )
 
     return StiffODESolution(
         t=ts,
