@@ -19,6 +19,7 @@ from apex_runtime.habits.ledger import HabitLedger
 from apex_runtime.memory.store import BiTemporalMemoryStore
 from apex_runtime.physics.elements import rv2coe
 from apex_runtime.physics.orbital import NBodySystem, OrbitalBody
+from apex_runtime.physics.transfers import lambert_vallado
 from apex_runtime.physics.wave import WaveSolver1D
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -175,6 +176,7 @@ class ApexServerHandler(BaseHTTPRequestHandler):
             "/api/chemistry/balance": self._handle_post_chemistry_balance,
             "/api/chemistry/flame": self._handle_post_chemistry_flame,
             "/api/physics/elements": self._handle_post_physics_elements,
+            "/api/physics/lambert": self._handle_post_physics_lambert,
             "/api/algorithms/linear-solve": self._handle_post_linear_solve,
         }
         handler = post_routes.get(path)
@@ -266,6 +268,29 @@ class ApexServerHandler(BaseHTTPRequestHandler):
             },
         )
 
+    def _handle_post_physics_lambert(self, payload: dict[str, Any]) -> None:
+        raw_mu = payload["mu"]
+        raw_tof = payload["tof"]
+        if isinstance(raw_mu, bool) or isinstance(raw_tof, bool):
+            raise ValueError("Fields 'mu' and 'tof' must be numeric")
+        mu = float(raw_mu)
+        tof = float(raw_tof)
+        r1 = _as_float_vec3(payload.get("r1"), "r1")
+        r2 = _as_float_vec3(payload.get("r2"), "r2")
+        raw_prograde = payload.get("prograde", True)
+        if not isinstance(raw_prograde, bool):
+            raise ValueError("Field 'prograde' must be a boolean")
+        sol = lambert_vallado(mu, r1, r2, tof, prograde=raw_prograde)
+        self._send_json(
+            200,
+            {
+                "v1": list(sol.v1),
+                "v2": list(sol.v2),
+                "psi": sol.psi,
+                "iterations": sol.iterations,
+            },
+        )
+
     def _handle_post_linear_solve(self, payload: dict[str, Any]) -> None:
         matrix = payload.get("matrix")
         rhs = payload.get("rhs")
@@ -287,8 +312,8 @@ class ApexServerHandler(BaseHTTPRequestHandler):
                 "tier": "E0",
                 "modules": {
                     "algorithms": "ONLINE (FFT, Simplex, Dinic, Hull, SAT, Brentq, LU/QR/Cholesky)",
-                    "physics": "ONLINE (Symplectic N-body, RK45 ODE, Keplerian Elements, 6-DOF, Wave FDTD)",
-                    "chemistry": "ONLINE (Ionic Redox Stoichiometry, NASA-7 GRI-Mech 3.0, Kinetics)",
+                    "physics": "ONLINE (Symplectic N-body, RK45 ODE, Keplerian Elements, Lambert/Hohmann/J2 Transfers, 6-DOF, Wave FDTD)",
+                    "chemistry": "ONLINE (Ionic Redox Stoichiometry, NASA-7 GRI-Mech 3.0, Stiff Rosenbrock23 Kinetics)",
                     "memory": "ONLINE (Bi-Temporal SQLite WAL, SHA-256 Hash Chain)",
                     "habits": "ONLINE (AST Pre-Commit Gate, Anti-Drift Reflex)",
                 },

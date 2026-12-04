@@ -132,6 +132,26 @@ class TestHardenedProductionAPI(unittest.TestCase):
             self.assertAlmostEqual(data["solution"][0], 7.111111111, places=5)
             self.assertAlmostEqual(data["solution"][1], -3.222222222, places=5)
 
+        lambert_req = Request(
+            f"{self.base_url}/api/physics/lambert",
+            data=json.dumps(
+                {
+                    "mu": 398600.4418,
+                    "r1": [5000.0, 10000.0, 2100.0],
+                    "r2": [-14600.0, 2500.0, 7000.0],
+                    "tof": 3600.0,
+                    "prograde": True,
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(lambert_req, timeout=3.0) as resp:
+            self.assertEqual(resp.status, 200)
+            data = json.loads(resp.read().decode("utf-8"))
+            self.assertAlmostEqual(data["v1"][0], -5.99249503, places=4)
+            self.assertAlmostEqual(data["v2"][0], -3.31245851, places=4)
+
     def test_security_abuse_cases_fail_closed(self) -> None:
         bad_json = Request(
             f"{self.base_url}/api/chemistry/balance",
