@@ -53,76 +53,89 @@ PERIODIC_TABLE: dict[str, ElementInfo] = {
     "U": ElementInfo(92, "U", "Uranium", 238.02891, 6),
 }
 
+_MATCHING_CLOSE = {"(": ")", "[": "]"}
+
 
 def split_formula_and_charge(formula: str) -> tuple[str, int]:
     cleaned = formula.strip()
+    if not cleaned:
+        raise ValueError("Chemical formula cannot be empty")
     if cleaned == "e-":
         return "", -1
-    caret_match = re.match(r"^(.*)\^(\d*)([+-])$", cleaned)
+    caret_match = re.match(r"^(.+)\^(\d*)([+-])$", cleaned)
     if caret_match:
         body, mag_str, sign = caret_match.groups()
         mag = int(mag_str) if mag_str else 1
         return body, mag if sign == "+" else -mag
-    bare_match = re.match(r"^(.*?)([+-])$", cleaned)
+    bare_match = re.match(r"^(.+?)([+-])$", cleaned)
     if bare_match:
         body, sign = bare_match.groups()
         return body, 1 if sign == "+" else -1
+    if cleaned in ("+", "-") or cleaned.startswith("^"):
+        raise ValueError(f"Invalid bare charge without chemical species: {cleaned}")
     return cleaned, 0
+
+
+def _find_matching_bracket(segment: str, open_idx: int) -> int:
+    stack = [_MATCHING_CLOSE[segment[open_idx]]]
+    idx = open_idx + 1
+    n = len(segment)
+    while idx < n and stack:
+        ch = segment[idx]
+        if ch in _MATCHING_CLOSE:
+            stack.append(_MATCHING_CLOSE[ch])
+        elif ch in (")", "]"):
+            if ch != stack[-1]:
+                raise ValueError(
+                    f"Mismatched closing bracket '{ch}' in formula '{segment}'"
+                )
+            stack.pop()
+        idx += 1
+    if stack:
+        raise ValueError(f"Unclosed bracket in formula '{segment}'")
+    return idx - 1
+
+
+def _parse_tokens(segment: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    idx = 0
+    n = len(segment)
+    while idx < n:
+        if segment[idx] in _MATCHING_CLOSE:
+            close_idx = _find_matching_bracket(segment, idx)
+            inner_segment = segment[idx + 1 : close_idx]
+            if not inner_segment:
+                raise ValueError(f"Empty bracket group in formula '{segment}'")
+            sub_counts = _parse_tokens(inner_segment)
+            idx = close_idx + 1
+            match_mult = re.match(r"^(\d+)", segment[idx:])
+            mult = 1
+            if match_mult:
+                mult = int(match_mult.group(1))
+                idx += len(match_mult.group(1))
+            for elem, cnt in sub_counts.items():
+                counts[elem] = counts.get(elem, 0) + cnt * mult
+        else:
+            elem_match = re.match(r"^([A-Z][a-z]?)(\d*)", segment[idx:])
+            if not elem_match:
+                raise ValueError(f"Invalid chemical symbol syntax at: {segment[idx:]}")
+            elem = elem_match.group(1)
+            qty = int(elem_match.group(2)) if elem_match.group(2) else 1
+            counts[elem] = counts.get(elem, 0) + qty
+            idx += len(elem_match.group(0))
+    return counts
 
 
 def parse_species_formula(formula: str) -> tuple[dict[str, int], int]:
     body, charge = split_formula_and_charge(formula)
     if not body:
         return {}, charge
-    return parse_formula(body), charge
+    return _parse_tokens(body), charge
 
 
 def parse_formula(formula: str) -> dict[str, int]:
-    def parse_tokens(segment: str) -> dict[str, int]:
-        counts: dict[str, int] = {}
-        idx = 0
-        n = len(segment)
-
-        while idx < n:
-            if segment[idx] in "([":
-                bracket_level = 1
-                inner_start = idx + 1
-                idx += 1
-                while idx < n and bracket_level > 0:
-                    if segment[idx] in "([":
-                        bracket_level += 1
-                    elif segment[idx] in ")]":
-                        bracket_level -= 1
-                    idx += 1
-                inner_segment = segment[inner_start : idx - 1]
-                sub_counts = parse_tokens(inner_segment)
-
-                match_mult = re.match(r"^(\d+)", segment[idx:])
-                mult = 1
-                if match_mult:
-                    mult = int(match_mult.group(1))
-                    idx += len(match_mult.group(1))
-
-                for elem, cnt in sub_counts.items():
-                    counts[elem] = counts.get(elem, 0) + cnt * mult
-            else:
-                elem_match = re.match(r"^([A-Z][a-z]?)(\d*)", segment[idx:])
-                if not elem_match:
-                    raise ValueError(
-                        f"Invalid chemical symbol syntax at: {segment[idx:]}"
-                    )
-                elem = elem_match.group(1)
-                qty_str = elem_match.group(2)
-                qty = int(qty_str) if qty_str else 1
-                counts[elem] = counts.get(elem, 0) + qty
-                idx += len(elem_match.group(0))
-
-        return counts
-
-    clean_formula, _charge = split_formula_and_charge(formula)
-    if not clean_formula:
-        return {}
-    return parse_tokens(clean_formula)
+    comp, _charge = parse_species_formula(formula)
+    return comp
 
 
 def calculate_molar_mass(formula: str) -> float:

@@ -161,6 +161,40 @@ class TestHardenedProductionAPI(unittest.TestCase):
             urlopen(not_found, timeout=3.0)
         self.assertEqual(ctx_404.exception.code, 404)
 
+        bad_utf8 = Request(
+            f"{self.base_url}/api/chemistry/balance",
+            data=b"\xff\xfe",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(HTTPError) as ctx_utf8:
+            urlopen(bad_utf8, timeout=3.0)
+        self.assertEqual(ctx_utf8.exception.code, 400)
+
+        nan_json = Request(
+            f"{self.base_url}/api/algorithms/linear-solve",
+            data=b'{"matrix": [[NaN]], "rhs": [1.0]}',
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(HTTPError) as ctx_nan:
+            urlopen(nan_json, timeout=3.0)
+        self.assertEqual(ctx_nan.exception.code, 400)
+
+        parabolic_req = Request(
+            f"{self.base_url}/api/physics/elements",
+            data=json.dumps(
+                {"mu": 1.0, "r": [1.0, 0.0, 0.0], "v": [0.0, 1.0, 1.0]}
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(parabolic_req, timeout=3.0) as resp:
+            self.assertEqual(resp.status, 200)
+            body = json.loads(resp.read().decode("utf-8"))
+            self.assertIsNone(body["semi_major_axis"])
+            self.assertAlmostEqual(body["ecc"], 1.0, places=7)
+
 
 if __name__ == "__main__":
     unittest.main()

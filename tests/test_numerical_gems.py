@@ -82,6 +82,12 @@ class TestBattleHardenedAlgorithms(unittest.TestCase):
         with self.assertRaises(ValueError):
             cholesky_decompose([[1.0, 2.0], [2.0, 1.0]])
 
+        with self.assertRaises(ValueError):
+            cholesky_decompose([[float("nan")]])
+
+        with self.assertRaises(ValueError):
+            lu_solve([[float("nan")]], [1.0])
+
 
 class TestBattleHardenedPhysics(unittest.TestCase):
     def test_rk45_exponential_and_harmonic_oscillator(self) -> None:
@@ -139,6 +145,40 @@ class TestBattleHardenedPhysics(unittest.TestCase):
         residual = ecc_anomaly - ecc * math.sin(ecc_anomaly) - mean_anomaly
         self.assertLess(abs(residual), 1e-12)
 
+        near_periapsis = solve_kepler_elliptic(5e-14, 0.999, tol=1e-13)
+        self.assertAlmostEqual(near_periapsis, 5e-11, delta=1e-12)
+
+    def test_retrograde_equatorial_parabolic_and_hyperbolic_guards(self) -> None:
+        retro_cases = [
+            ((7000.0, 1000.0, 0.0), (1.0, -7.5, 0.0)),
+            ((0.0, -7000.0, 0.0), (-math.sqrt(EARTH_MU_KM3_S2 / 7000.0), 0.0, 0.0)),
+        ]
+        for r_in, v_in in retro_cases:
+            coe = rv2coe(EARTH_MU_KM3_S2, r_in, v_in)
+            self.assertAlmostEqual(coe.inc, math.pi, places=6)
+            r_out, v_out = coe2rv(
+                EARTH_MU_KM3_S2, coe.p, coe.ecc, coe.inc, coe.raan, coe.argp, coe.nu
+            )
+            for a, b in zip(r_in, r_out, strict=True):
+                self.assertAlmostEqual(a, b, places=6)
+            for a, b in zip(v_in, v_out, strict=True):
+                self.assertAlmostEqual(a, b, places=8)
+
+        parabolic = rv2coe(1.0, (1.0, 0.0, 0.0), (0.0, 1.0, 1.0))
+        self.assertAlmostEqual(parabolic.ecc, 1.0, places=9)
+        self.assertTrue(math.isinf(parabolic.semi_major_axis))
+
+        with self.assertRaises(ValueError):
+            coe2rv(EARTH_MU_KM3_S2, 10000.0, 2.0, 0.0, 0.0, 0.0, math.pi)
+        with self.assertRaises(ValueError):
+            coe2rv(EARTH_MU_KM3_S2, 10000.0, -0.1, 0.0, 0.0, 0.0, 0.0)
+
+    def test_rk45_exact_max_steps_and_invalid_max_step_guard(self) -> None:
+        sol = solve_ivp_rk45(lambda _t, y: [-y[0]], (0.0, 1e-6), [1.0], max_steps=1)
+        self.assertTrue(sol.success)
+        with self.assertRaises(ValueError):
+            solve_ivp_rk45(lambda _t, y: [-y[0]], (0.0, 1.0), [1.0], max_step=-0.1)
+
 
 class TestBattleHardenedChemistry(unittest.TestCase):
     def test_nasa7_gri30_standard_enthalpies_298k(self) -> None:
@@ -185,6 +225,30 @@ class TestBattleHardenedChemistry(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             balance_reaction("C + O2 -> CO + CO2", reject_underdetermined=True)
+        with self.assertRaises(ValueError):
+            balance_reaction("H2 + O2 + N2 -> H2O")
+        with self.assertRaises(ValueError):
+            balance_reaction("H2 + O2 -> H2O -> H2O2")
+
+    def test_formula_parser_rejects_malformed_brackets_and_bare_charges(self) -> None:
+        from apex_runtime.chemistry.elements import parse_formula, parse_species_formula
+
+        for bad_formula in ("Fe(SO4", "(OH", "Fe(SO4]", "+", "-", "^2+", ""):
+            with self.assertRaises(ValueError):
+                parse_species_formula(bad_formula)
+        with self.assertRaises(ValueError):
+            parse_formula("Ca(OH")
+
+    def test_nasa7_endothermic_and_empty_guards(self) -> None:
+        t_endo = adiabatic_flame_temperature(
+            reactants={"CO2": 1.0, "H2": 1.0},
+            products={"CO": 1.0, "H2O": 1.0},
+            initial_temp_k=1500.0,
+        )
+        self.assertLess(t_endo, 1500.0)
+        self.assertGreater(t_endo, 500.0)
+        with self.assertRaises(ValueError):
+            adiabatic_flame_temperature({"CH4": 1.0}, {}, initial_temp_k=298.15)
 
 
 if __name__ == "__main__":

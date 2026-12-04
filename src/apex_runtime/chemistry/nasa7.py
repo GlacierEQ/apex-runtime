@@ -309,9 +309,13 @@ def adiabatic_flame_temperature(
     t_max_k: float = 3500.0,
 ) -> float:
     """Solve H_products(T_ad) = H_reactants(T_init) via Brent's root finder."""
+    if not reactants or not products:
+        raise ValueError("Reactants and products must be non-empty")
     h_reactants = mixture_enthalpy(reactants, initial_temp_k)
-    t_low = max(initial_temp_k, *(_lookup_species(name).t_low for name in products))
+    t_low = max(_lookup_species(name).t_low for name in products)
     t_high = min(t_max_k, *(_lookup_species(name).t_high for name in products))
+    if t_low >= t_high:
+        raise ValueError("Invalid NASA-7 temperature bracket for product mixture")
     result = brentq(
         lambda temp: mixture_enthalpy(products, temp) - h_reactants,
         t_low,

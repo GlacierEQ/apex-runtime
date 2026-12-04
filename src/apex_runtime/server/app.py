@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -22,6 +23,15 @@ from apex_runtime.physics.wave import WaveSolver1D
 
 STATIC_DIR = Path(__file__).parent / "static"
 DEFAULT_MAX_BODY_BYTES = 1048576
+MAX_LINEAR_SOLVE_DIM = 64
+
+
+def _reject_non_finite_constant(token: str) -> Any:
+    raise ValueError(f"Non-standard JSON constant not permitted: {token}")
+
+
+def _is_finite_float(val: float) -> bool:
+    return math.isfinite(val)
 
 
 def _allowed_cors_origins() -> set[str]:
@@ -75,13 +85,23 @@ class ApexServerHandler(BaseHTTPRequestHandler):
             self.send_header("Vary", "Origin")
 
     def _send_json(self, status_code: int, data: dict[str, Any]) -> None:
-        payload = json.dumps(data, indent=2).encode("utf-8")
+        payload = json.dumps(data, indent=2, allow_nan=False).encode("utf-8")
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
         self._send_security_headers()
         self.end_headers()
         self.wfile.write(payload)
+
+    def do_OPTIONS(self) -> None:
+        self.send_response(204)
+        self._send_security_headers()
+        origin = self.headers.get("Origin")
+        if origin and origin in _allowed_cors_origins():
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _serve_file(self, file_path: Path, content_type: str) -> None:
         if not file_path.is_file():
@@ -110,11 +130,11 @@ class ApexServerHandler(BaseHTTPRequestHandler):
                 413, {"error": "Request payload exceeds maximum allowed size"}
             )
             return 413, None
-        raw_body = self.rfile.read(content_length).decode("utf-8")
         try:
-            payload = json.loads(raw_body)
-        except json.JSONDecodeError as err:
-            self._send_json(400, {"error": f"Malformed JSON: {err}"})
+            raw_body = self.rfile.read(content_length).decode("utf-8")
+            payload = json.loads(raw_body, parse_constant=_reject_non_finite_constant)
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as err:
+            self._send_json(400, {"error": f"Malformed JSON payload: {err}"})
             return 400, None
         if not isinstance(payload, dict):
             self._send_json(400, {"error": "JSON body must be an object"})
@@ -166,17 +186,23 @@ class ApexServerHandler(BaseHTTPRequestHandler):
             return
         try:
             handler(payload)
-        except (ValueError, KeyError, TypeError) as err:
+        except (ValueError, KeyError, TypeError, ZeroDivisionError) as err:
             self._send_json(400, {"error": str(err)})
 
     def _handle_healthz(self) -> None:
+        ephemeral = self.store is None
         store = self.store or BiTemporalMemoryStore()
+        try:
+            valid = store.verify_event_chain()
+        finally:
+            if ephemeral:
+                store.close()
         self._send_json(
             200,
             {
                 "status": "ok",
                 "version": "1.0.0",
-                "db_chain_valid": store.verify_event_chain(),
+                "db_chain_valid": valid,
             },
         )
 
@@ -224,11 +250,14 @@ class ApexServerHandler(BaseHTTPRequestHandler):
         r_vec = _as_float_vec3(payload.get("r"), "r")
         v_vec = _as_float_vec3(payload.get("v"), "v")
         coe = rv2coe(mu, r_vec, v_vec)
+        sma: float | None = (
+            None if not _is_finite_float(coe.semi_major_axis) else coe.semi_major_axis
+        )
         self._send_json(
             200,
             {
                 "p": coe.p,
-                "semi_major_axis": coe.semi_major_axis,
+                "semi_major_axis": sma,
                 "ecc": coe.ecc,
                 "inc_rad": coe.inc,
                 "raan_rad": coe.raan,
@@ -242,6 +271,10 @@ class ApexServerHandler(BaseHTTPRequestHandler):
         rhs = payload.get("rhs")
         if not isinstance(matrix, list) or not isinstance(rhs, list):
             raise ValueError("Fields 'matrix' and 'rhs' must be lists")
+        if len(matrix) > MAX_LINEAR_SOLVE_DIM:
+            raise ValueError(
+                f"Matrix dimension {len(matrix)} exceeds maximum limit {MAX_LINEAR_SOLVE_DIM}"
+            )
         sol = lu_solve(matrix, rhs)
         self._send_json(200, {"solution": sol})
 
@@ -345,11 +378,16 @@ class ApexServerHandler(BaseHTTPRequestHandler):
         )
 
     def _handle_api_memory_events(self) -> None:
+        ephemeral = self.store is None
         store = self.store or BiTemporalMemoryStore()
-        cursor = store.conn.cursor()
-        cursor.execute("SELECT * FROM episodic_events ORDER BY id DESC LIMIT 20;")
-        events = [dict(r) for r in cursor.fetchall()]
-        valid_chain = store.verify_event_chain()
+        try:
+            cursor = store.conn.cursor()
+            cursor.execute("SELECT * FROM episodic_events ORDER BY id DESC LIMIT 20;")
+            events = [dict(r) for r in cursor.fetchall()]
+            valid_chain = store.verify_event_chain()
+        finally:
+            if ephemeral:
+                store.close()
         self._send_json(
             200,
             {

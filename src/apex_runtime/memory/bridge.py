@@ -25,10 +25,12 @@ class EstateMemoryBridge:
             if not self.continuity_path.is_file():
                 return {}
             content = self.continuity_path.read_text(encoding="utf-8")
-        except OSError:
+            data = json.loads(content)
+        except (OSError, json.JSONDecodeError):
             return {}
 
-        data = json.loads(content)
+        if not isinstance(data, dict):
+            return {}
         synced: dict[str, str] = {}
 
         if "mission" in data:

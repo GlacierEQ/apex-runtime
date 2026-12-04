@@ -7,7 +7,13 @@ Matrix = list[list[float]]
 
 
 def _copy_matrix(matrix: Sequence[Sequence[float]]) -> Matrix:
-    return [list(map(float, row)) for row in matrix]
+    result: Matrix = []
+    for row in matrix:
+        converted = [float(val) for val in row]
+        if not all(math.isfinite(val) for val in converted):
+            raise ValueError("Matrix entries must all be finite numbers")
+        result.append(converted)
+    return result
 
 
 def _validate_square(matrix: Sequence[Sequence[float]]) -> int:
@@ -54,6 +60,8 @@ def lu_solve(
     n = len(lu)
     if len(rhs) != n:
         raise ValueError("Right-hand side length must match matrix dimension")
+    if not all(math.isfinite(float(val)) for val in rhs):
+        raise ValueError("Right-hand side must contain finite numbers")
 
     y = [float(rhs[pivots[i]]) for i in range(n)]
     for i in range(n):
@@ -73,20 +81,21 @@ def cholesky_decompose(
 ) -> Matrix:
     """Compute lower-triangular Cholesky factor L such that A = L @ L.T."""
     n = _validate_square(matrix)
+    mat = _copy_matrix(matrix)
     lower: Matrix = [[0.0] * n for _ in range(n)]
 
     for i in range(n):
         for j in range(i + 1):
             dot = sum(lower[i][k] * lower[j][k] for k in range(j))
             if i == j:
-                diag = float(matrix[i][i]) - dot
+                diag = mat[i][i] - dot
                 if diag <= tol:
                     raise ValueError("Matrix is not symmetric positive definite")
                 lower[i][j] = math.sqrt(diag)
             else:
-                if abs(float(matrix[i][j]) - float(matrix[j][i])) > 1e-10:
+                if abs(mat[i][j] - mat[j][i]) > 1e-10:
                     raise ValueError("Matrix must be symmetric")
-                lower[i][j] = (float(matrix[i][j]) - dot) / lower[j][j]
+                lower[i][j] = (mat[i][j] - dot) / lower[j][j]
 
     return lower
 
@@ -138,6 +147,8 @@ def qr_least_squares(
 
     r_mat = _copy_matrix(design)
     qtb = [float(val) for val in observations]
+    if not all(math.isfinite(val) for val in qtb):
+        raise ValueError("Observations must contain finite numbers")
 
     for col in range(n):
         sub_col = [r_mat[row][col] for row in range(col, m)]

@@ -96,8 +96,16 @@ def _parse_species_and_matrix(
 
     sep = "->" if "->" in equation else "="
     parts = equation.split(sep)
+    if len(parts) != 2:
+        raise ValueError(
+            "Chemical equation must contain exactly one reaction separator"
+        )
     reactants = _split_species(parts[0])
     products = _split_species(parts[1])
+    if not reactants or not products:
+        raise ValueError(
+            "Chemical equation must contain at least one reactant and one product"
+        )
 
     all_species = reactants + products
     n_species = len(all_species)
@@ -190,10 +198,12 @@ def _solve_null_vector(
     for i, p_col in enumerate(pivots):
         null_vector[p_col] = -matrix[i][free_col]
 
-    all_positive = all(v >= 0 for v in null_vector)
-    all_negative = all(v <= 0 for v in null_vector)
+    all_positive = all(v > 0 for v in null_vector)
+    all_negative = all(v < 0 for v in null_vector)
     if not (all_positive or all_negative):
-        raise ValueError(f"Inconsistent reaction stoichiometry for: {equation}")
+        raise ValueError(
+            f"Inconsistent or degenerate reaction stoichiometry (zero or mixed-sign coefficients): {equation}"
+        )
 
     if all_negative:
         null_vector = [-v for v in null_vector]

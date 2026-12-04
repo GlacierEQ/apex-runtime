@@ -22,7 +22,10 @@ class OrbitalElements:
 
     @property
     def semi_major_axis(self) -> float:
-        return self.p / (1.0 - self.ecc * self.ecc)
+        denom = 1.0 - self.ecc * self.ecc
+        if abs(denom) < 1e-12:
+            return math.inf
+        return self.p / denom
 
 
 def _dot(a: Vec3, b: Vec3) -> float:
@@ -39,6 +42,11 @@ def _cross(a: Vec3, b: Vec3) -> Vec3:
 
 def _norm(v: Vec3) -> float:
     return math.sqrt(_dot(v, v))
+
+
+def _ensure_finite_vec3(vec: Vec3, name: str) -> None:
+    if not all(math.isfinite(x) for x in vec):
+        raise ValueError(f"Vector '{name}' must contain finite components")
 
 
 def eccentric_to_true_anomaly(ecc_anomaly: float, ecc: float) -> float:
@@ -60,10 +68,12 @@ def solve_kepler_elliptic(
     tol: float = 1e-13,
 ) -> float:
     """Solve Kepler's equation M = E - e * sin(E) for elliptic orbits (0 <= e < 1)."""
-    if not (0.0 <= ecc < 1.0):
-        raise ValueError("Elliptic Kepler solver requires 0 <= ecc < 1")
+    if not (math.isfinite(mean_anomaly) and math.isfinite(ecc)) or not (
+        0.0 <= ecc < 1.0
+    ):
+        raise ValueError("Elliptic Kepler solver requires finite M and 0 <= ecc < 1")
     m_wrapped = (mean_anomaly + math.pi) % TWO_PI - math.pi
-    if abs(m_wrapped) < tol or ecc == 0.0:
+    if m_wrapped == 0.0 or ecc == 0.0:
         return m_wrapped
     res = brentq(
         lambda e_val: e_val - ecc * math.sin(e_val) - m_wrapped,
@@ -76,35 +86,34 @@ def solve_kepler_elliptic(
 
 
 def _resolve_general_angles(
-    mu: float,
     r: Vec3,
-    v: Vec3,
     h: Vec3,
     n: Vec3,
-    p: float,
-    ecc: float,
+    e_vec: Vec3,
 ) -> tuple[float, float, float]:
     h_norm = _norm(h)
-    r_norm = _norm(r)
-    v_sq = _dot(v, v)
-    a = p / (1.0 - ecc * ecc)
-    ka = mu * a
-    if a > 0.0:
-        e_se = _dot(r, v) / math.sqrt(ka)
-        e_ce = r_norm * v_sq / mu - 1.0
-        nu = eccentric_to_true_anomaly(math.atan2(e_se, e_ce), ecc)
-    else:
-        e_sh = _dot(r, v) / math.sqrt(-ka)
-        e_ch = r_norm * v_sq / mu - 1.0
-        nu = hyperbolic_to_true_anomaly(
-            0.5 * math.log((e_ch + e_sh) / (e_ch - e_sh)), ecc
-        )
-
+    nu = math.atan2(_dot(h, _cross(e_vec, r)) / h_norm, _dot(r, e_vec))
     raan = math.atan2(n[1], n[0]) % TWO_PI
     px = _dot(r, n)
     py = _dot(r, _cross(h, n)) / h_norm
     argp = (math.atan2(py, px) - nu) % TWO_PI
     return raan, argp, nu
+
+
+def _resolve_equatorial_angles(
+    r: Vec3,
+    h: Vec3,
+    e_vec: Vec3,
+    circular: bool,
+    retrograde: bool,
+) -> tuple[float, float, float]:
+    h_norm = _norm(h)
+    sign_y = -1.0 if retrograde else 1.0
+    if circular:
+        return 0.0, 0.0, math.atan2(sign_y * r[1], r[0]) % TWO_PI
+    argp = math.atan2(sign_y * e_vec[1], e_vec[0]) % TWO_PI
+    nu = math.atan2(_dot(h, _cross(e_vec, r)) / h_norm, _dot(r, e_vec))
+    return 0.0, argp, nu
 
 
 def rv2coe(
@@ -114,8 +123,11 @@ def rv2coe(
     tol: float = 1e-8,
 ) -> OrbitalElements:
     """Convert Cartesian (r, v) to classical orbital elements (adapted from poliastro, MIT)."""
-    if mu <= 0.0:
-        raise ValueError("Gravitational parameter mu must be strictly positive")
+    if not math.isfinite(mu) or mu <= 0.0:
+        raise ValueError("Gravitational parameter mu must be finite and positive")
+    _ensure_finite_vec3(r, "r")
+    _ensure_finite_vec3(v, "v")
+
     h = _cross(r, v)
     h_norm = _norm(h)
     if h_norm == 0.0:
@@ -137,22 +149,19 @@ def rv2coe(
     inc = math.acos(cos_inc)
 
     circular = ecc < tol
-    equatorial = abs(inc) < tol
+    prograde_eq = abs(inc) < tol
+    retrograde_eq = abs(inc - math.pi) < tol
 
-    if equatorial and not circular:
-        raan = 0.0
-        argp = math.atan2(e_vec[1], e_vec[0]) % TWO_PI
-        nu = math.atan2(_dot(h, _cross(e_vec, r)) / h_norm, _dot(r, e_vec))
-    elif not equatorial and circular:
+    if prograde_eq or retrograde_eq:
+        raan, argp, nu = _resolve_equatorial_angles(
+            r, h, e_vec, circular, retrograde_eq
+        )
+    elif circular:
         raan = math.atan2(n[1], n[0]) % TWO_PI
         argp = 0.0
         nu = math.atan2(_dot(r, _cross(h, n)) / h_norm, _dot(r, n))
-    elif equatorial and circular:
-        raan = 0.0
-        argp = 0.0
-        nu = math.atan2(r[1], r[0]) % TWO_PI
     else:
-        raan, argp, nu = _resolve_general_angles(mu, r, v, h, n, p, ecc)
+        raan, argp, nu = _resolve_general_angles(r, h, n, e_vec)
 
     nu = (nu + math.pi) % TWO_PI - math.pi
     return OrbitalElements(p=p, ecc=ecc, inc=inc, raan=raan, argp=argp, nu=nu)
@@ -168,13 +177,23 @@ def coe2rv(
     nu: float,
 ) -> tuple[Vec3, Vec3]:
     """Convert classical orbital elements to Cartesian (r, v) (adapted from poliastro, MIT)."""
+    params = (mu, p, ecc, inc, raan, argp, nu)
+    if not all(math.isfinite(val) for val in params):
+        raise ValueError("Orbital elements and mu must all be finite")
     if mu <= 0.0 or p <= 0.0:
         raise ValueError(
             "Gravitational parameter mu and semi-latus rectum p must be positive"
         )
+    if ecc < 0.0:
+        raise ValueError("Eccentricity must be non-negative")
+
     cos_nu = math.cos(nu)
     sin_nu = math.sin(nu)
     denom = 1.0 + ecc * cos_nu
+    if denom <= 0.0:
+        raise ValueError(
+            "True anomaly lies on or beyond hyperbolic/parabolic asymptote"
+        )
     r_mag = p / denom
     v_scale = math.sqrt(mu / p)
 

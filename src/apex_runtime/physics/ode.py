@@ -136,6 +136,10 @@ def solve_ivp_rk45(
     y = [float(v) for v in y0]
     if rtol <= 0.0 or atol <= 0.0:
         raise ValueError("rtol and atol must be strictly positive")
+    if max_step <= 0.0 or math.isnan(max_step):
+        raise ValueError("max_step must be strictly positive")
+    if max_steps < 0:
+        raise ValueError("max_steps must be non-negative")
     if t0 == tf:
         return ODESolution([t0], [list(y)], 0, 0, 0, True)
 
@@ -171,6 +175,8 @@ def solve_ivp_rk45(
             t_values.append(t)
             y_values.append(list(y))
             accepted += 1
+            if direction * (t - tf) >= 0.0:
+                return ODESolution(t_values, y_values, nfev, accepted, rejected, True)
             factor = (
                 MAX_FACTOR
                 if err_norm == 0.0
