@@ -18,6 +18,7 @@ from .nasa7 import (
     mixture_enthalpy,
     reaction_thermo_nasa7,
 )
+from .stiff_kinetics import StiffODESolution, solve_stiff_rosenbrock23
 from .stoichiometry import BalancedReaction, balance_reaction
 from .thermodynamics import (
     THERMODYNAMIC_DATABASE,
@@ -38,6 +39,7 @@ __all__ = [
     "ReactionThermo",
     "ReactionThermodynamics",
     "ReversibleReactionKinetics",
+    "StiffODESolution",
     "ThermoState",
     "ThermodynamicProperties",
     "adiabatic_flame_temperature",
@@ -48,5 +50,6 @@ __all__ = [
     "parse_formula",
     "parse_species_formula",
     "reaction_thermo_nasa7",
+    "solve_stiff_rosenbrock23",
     "split_formula_and_charge",
 ]

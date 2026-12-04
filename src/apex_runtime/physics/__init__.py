@@ -26,11 +26,27 @@ from .ode import ODESolution, solve_ivp_rk45
 from .orbital import NBodySystem, OrbitalBody, OrbitalInvariants
 from .rigid_body import Quaternion, RigidBody6DOF
 from .symplectic import ForestRuthIntegrator, SymplecticState, VelocityVerletIntegrator
+from .transfers import (
+    EARTH_EQUATORIAL_RADIUS_KM,
+    EARTH_J2,
+    BiEllipticTransferResult,
+    HohmannTransferResult,
+    J2SecularRates,
+    LambertSolution,
+    bielliptic_transfer,
+    hohmann_transfer,
+    j2_secular_rates,
+    lambert_vallado,
+    stumpff_c2,
+    stumpff_c3,
+)
 from .wave import WaveSimulation1DResult, WaveSolver1D
 
 __all__ = [
     "AVOGADRO_CONSTANT",
     "BOLTZMANN_CONSTANT",
+    "EARTH_EQUATORIAL_RADIUS_KM",
+    "EARTH_J2",
     "EARTH_MU_KM3_S2",
     "ELEMENTARY_CHARGE",
     "GRAVITATIONAL_CONSTANT",
@@ -41,7 +57,11 @@ __all__ = [
     "STANDARD_GRAVITY",
     "VACUUM_PERMEABILITY",
     "VACUUM_PERMITTIVITY",
+    "BiEllipticTransferResult",
     "ForestRuthIntegrator",
+    "HohmannTransferResult",
+    "J2SecularRates",
+    "LambertSolution",
     "NBodySystem",
     "ODESolution",
     "OrbitalBody",
@@ -53,10 +73,16 @@ __all__ = [
     "VelocityVerletIntegrator",
     "WaveSimulation1DResult",
     "WaveSolver1D",
+    "bielliptic_transfer",
     "coe2rv",
     "eccentric_to_true_anomaly",
+    "hohmann_transfer",
     "hyperbolic_to_true_anomaly",
+    "j2_secular_rates",
+    "lambert_vallado",
     "rv2coe",
     "solve_ivp_rk45",
     "solve_kepler_elliptic",
+    "stumpff_c2",
+    "stumpff_c3",
 ]

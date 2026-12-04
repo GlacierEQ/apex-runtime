@@ -137,6 +137,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - **Repository**: https://github.com/poliastro/poliastro
 - **Adapted components**:
   - `src/apex_runtime/physics/elements.py`: Classical Keplerian orbital element conversions (`rv2coe`, `coe2rv`, anomaly transforms) adapted from `src/poliastro/core/elements.py` (Curtis Exercise 4.3 / Vallado formulation).
+  - `src/apex_runtime/physics/transfers.py`: Coplanar Hohmann/bi-elliptic maneuvers, $J_2$ secular drift rates, Stumpff functions, and zero-revolution Vallado Lambert boundary-value solver adapted from `src/poliastro/core/maneuver.py` and `src/poliastro/core/iod.py`.
 
 ```text
 The MIT License (MIT)
